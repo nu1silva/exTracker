@@ -2,7 +2,7 @@ import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@extracker/shared';
 import type { Config } from './config.ts';
-import type { Database } from './db/client.ts';
+import type { Database, DrizzleDb } from './db/client.ts';
 import * as schema from './db/schema.ts';
 
 export type AuthConfig = Pick<
@@ -11,7 +11,7 @@ export type AuthConfig = Pick<
 >;
 
 export interface CreateAuthOptions {
-  /** The server and the reset command pass the Drizzle adapter. Tests pass the memory adapter. */
+  /** The server, the reset command and the tests pass the Drizzle adapter, from drizzleAuthAdapter(). */
   database: BetterAuthOptions['database'];
   config: AuthConfig;
 }
@@ -70,13 +70,18 @@ export function createAuth({ database, config }: CreateAuthOptions) {
   });
 }
 
+/**
+ * The Drizzle adapter with the options production uses, so the tests and production share the
+ * adapter settings. The tests give it a PGlite database, which differs from production Postgres.
+ */
+export function drizzleAuthAdapter(db: DrizzleDb) {
+  // With transactions, sign-up writes the user and their password together or not at all.
+  return drizzleAdapter(db, { provider: 'pg', schema, transaction: true });
+}
+
 /** Better Auth on Postgres, for the server and the reset command. */
 export function createDatabaseAuth(database: Database, config: AuthConfig) {
-  return createAuth({
-    // With transactions, sign-up writes the user and their password together or not at all.
-    database: drizzleAdapter(database.db, { provider: 'pg', schema, transaction: true }),
-    config,
-  });
+  return createAuth({ database: drizzleAuthAdapter(database.db), config });
 }
 
 export type Auth = ReturnType<typeof createAuth>;

@@ -12,7 +12,7 @@ an older Node. Run `nvm use` first.
 
 ```sh
 pnpm install
-pnpm test                                             # Vitest, every package. No database needed
+pnpm test                                             # Vitest, every package. No database server needed
 pnpm typecheck                                        # tsc -b, every package
 pnpm build
 pnpm --filter @extracker/api test test/health.test.ts # one test file
@@ -54,13 +54,37 @@ docker compose up --build                             # full stack on http://loc
   - write relative imports with the `.ts` extension. The build rewrites them to `.js`.
 - **The API gets its outside services as arguments.** `buildApp(dependencies, options)` in
   `apps/api/src/app.ts` takes them (`checkDatabase`, `auth` and the `config` it needs), and
-  `server.ts` passes the real ones. Tests pass fakes and call `app.inject()`, which is why no
-  test needs Postgres. Follow this for new routes and services.
+  `server.ts` passes the real ones. Tests pass what the routes need (a PGlite database for Better
+  Auth, a stub `checkDatabase`) and call `app.inject()`, so no test needs a Postgres server.
+  Follow this for new routes and services.
 - **Better Auth is built by `createAuth({ database, config })`** in `apps/api/src/auth.ts`. The
-  server and the reset command use `createDatabaseAuth()` (Drizzle on Postgres). Tests use
-  `buildTestApp()` in `apps/api/test/support.ts`, which passes Better Auth's memory adapter.
+  server and the reset command use `createDatabaseAuth()` (Drizzle on Postgres). Both it and the
+  tests get the adapter from `drizzleAuthAdapter()`, so they use the same options.
   Better Auth turns its own origin check off when it detects a test run; `createAuth` sets
   `disableOriginCheck: false` so the tests check what production does. Keep it.
+- **API tests run on PGlite**, Postgres compiled to WebAssembly, so they need no server.
+  `await buildTestApp()` in `apps/api/test/support.ts` gives each test its own copy of a database
+  that has every migration applied, and closes it with the app. Remember:
+  - PGlite is Postgres 18 and production runs 17, so do not use SQL that is new in 18 (for
+    example `uuidv7()`). Migrations meet Postgres 17 only when you run them on a real server
+    (`docker compose up --build`, or `pnpm db:migrate`), so do that after adding one. Without
+    `--build`, Compose keeps the old `migrate` image, which does not have the new migration.
+  - PGlite has one connection. Inside `db.transaction()`, use only `tx`. A query on `db` waits for
+    the transaction to end, so it hangs in the tests (a test timeout after 5 s, then a hook timeout
+    after 10 s) and runs outside the transaction in production.
+  - The tests silence Better Auth's logger. Most database errors still print, but the ones Better
+    Auth catches itself, such as a failing insert of the user row, are hidden. Run
+    `TEST_LOG_LEVEL=error pnpm test` to see them.
+  - Text sorts by code point on PGlite and by `en_US.utf8` in production, so `ORDER BY` on text
+    differs. `lower()`, equality and `ILIKE` agree.
+  - PGlite runs one statement at a time, so a test cannot reproduce two requests racing in the
+    database. An error caught inside `db.transaction` makes the commit throw on PGlite, while
+    Postgres rolls back silently: rethrow inside transactions.
+  - Raw `db.execute` returns `int8` as a number on PGlite and as a string on node-postgres; typed
+    Drizzle selects agree. Read database errors from `cause.code` and `cause.constraint`, not with
+    `instanceof`: the class differs.
+  - Call `buildTestApp()` inside a test or `beforeEach`, never `beforeAll` or `describe.concurrent`:
+    it closes its database with the global `onTestFinished`.
 - **Protected routes use `{ preHandler: app.requireSession }`** (`apps/api/src/session.ts`), then
   `signedInUser(request)` for the user. It answers 401 without a session, passes on the cookie
   Better Auth sends when it extends a session, and refuses any write (not `GET`, `HEAD` or
@@ -105,6 +129,10 @@ docker compose up --build                             # full stack on http://loc
 - Every dependency version is pinned once, in the `catalog` of `pnpm-workspace.yaml`. Each
   `package.json` refers to it with `"catalog:"`. Add new dependencies to the catalog with an
   exact version.
+- `@electric-sql/pglite` (tests only) is a dev dependency of the API. An override in
+  `pnpm-workspace.yaml` removes drizzle-orm's peer link to it; without the override, `pnpm deploy
+  --prod` would ship it in the API image. Never move it to the API's `dependencies`. A test in
+  `apps/api/test/test-database.test.ts` checks both.
 - Every `package.json` has `"private": true`, `"type": "module"` and
   `"license": "AGPL-3.0-only"`.
 - Docker images are built from the repository root (`docker build -f apps/api/Dockerfile .`).

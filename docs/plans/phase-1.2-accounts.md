@@ -1,8 +1,8 @@
 # Phase 1.2: Accounts
 
-- **Status:** Proposed. Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Step 1 (tests on PGlite) is built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
-- **Branch:** `feature/accounts` (proposed)
+- **Branch:** `feature/accounts`
 
 ## Goal
 
@@ -132,15 +132,15 @@ stop `buildApp`. `institution` in `accountSchema` is `z.string().nullable()`.
 ### API
 
 **Dependencies.** `AppDependencies` gains `db`, the Drizzle database. `server.ts` passes
-`database.db`. The tests pass Drizzle on PGlite. Its type is
-`PgDatabase<PgQueryResultHKT, typeof schema>` from `drizzle-orm/pg-core`. Both drivers fit it
+`database.db`. The tests pass Drizzle on PGlite. Its type is `DrizzleDb`, which step 1 added to
+`apps/api/src/db/client.ts`: `PgDatabase<PgQueryResultHKT, typeof schema>`. Both drivers fit it
 (checked by compiling with TypeScript 7 against drizzle-orm 0.45.4 and PGlite 0.5.16).
 
 **`apps/api/src/accounts.ts`**: every query that touches `accounts`. Each function takes the user
 id and puts `user_id = $user` in the same statement as the id, so no code path loads a row first
 and checks the owner afterwards. This file is the one place D8 has to change if sharing arrives.
 
-- `listAccounts(db, userId)`: ordered by `lower(name)`. `balanceMinor` is computed in the select
+- `listAccounts(db, userId)`: ordered by `lower(name)` (see "Where PGlite differs" for the sort order). `balanceMinor` is computed in the select
   (in this phase, the opening balance), so the Records phase changes one expression.
 - `createAccount(db, userId, input)`.
 - `updateAccount(db, userId, id, input)`: one `update … where id = $id and user_id = $user
@@ -183,36 +183,92 @@ place:
 - `buildApp` sets `serializers: { err: cleanError }` on the logger options it is given. Every
   `log.*({ err })` call is then covered: the error handler in `app.ts`, the one in
   `auth-routes.ts`, and every later one.
-- Better Auth logs failures through its own logger, not pino (`onError` in better-auth 1.7.28,
-  `dist/api/index.mjs`), and logs the whole error object. `createAuth` sets
-  `onAPIError.onError` to print `cleanError(error)` with `console.error`, which is where Better
-  Auth's logger writes, and to stay quiet when `LOG_LEVEL` is `silent`. Check in the 1.7.28 types
-  what `onError` receives, and that Better Auth's response to the client is unchanged. This path
-  dates from phase 1.1; it is fixed here because the cause is the same.
+- Better Auth's errors reach the console in two ways that bypass pino. This dates from phase 1.1;
+  it is fixed here because the cause is the same. Which write fails decides what happens (checked
+  in step 1 on the phase 1.1 code, with a constraint that rejects every row of one table):
+  - **The password row (`auth_accounts`) or the session row cannot be written.** The error is not
+    an API error, and Better Auth's `onError` gives the router no response, so the router of
+    better-call (1.4.6, `router.mjs:94`) runs `console.error('# SERVER_ERROR: ', error)` with the raw
+    error, whatever `LOG_LEVEL` says, even with Better Auth's logger disabled. The route answers
+    `500` with the JSON body `null`, not `{ code, message }`. The SQL parameters in the output
+    include the password hash, or for the session row the session token. The `onAPIError.onError`
+    hook does not help: Better Auth ignores what the hook returns and still gives the router no
+    response. `createAuth` sets `onAPIError: { throw: true }` instead. Checked: API errors still
+    become responses, the console stays quiet, and other errors reach `auth-routes.ts`, which
+    answers `500 { code: 'INTERNAL_SERVER_ERROR', … }`. But its `request.log.error({ err })` prints
+    the query parameters, hash included, until `cleanError` exists. So `throw: true` must not ship
+    before the serializer above.
+  - **The user row cannot be written.** Better Auth catches it, logs it with its own
+    `logger.error`, and answers `422 FAILED_TO_CREATE_USER`. With the log level at `error`, the
+    output has the SQL parameters: the email, and no hash. `createAuth` passes `logger.log`, which
+    1.7.28 has (`@better-auth/core`, `dist/env/logger.d.mts:38`), and applies `cleanError` to the
+    arguments before it writes them.
 
 ### Test database
 
 `apps/api/test/support.ts`:
 
 - `createTestDatabase()` starts PGlite, wraps it with `drizzle-orm/pglite`, and applies the
-  migrations in `apps/api/drizzle` with `drizzle-orm/pglite/migrator`. It runs once per test file.
-- `buildTestApp(overrides)` becomes `async`. It clones that migrated database with PGlite's
-  `clone()`, so each test starts empty, and passes the clone both to `createAuth` (through
-  `drizzleAdapter`, `transaction: true`, as `createDatabaseAuth` does) and to `buildApp` as `db`.
-  Closing the app closes the clone. Every existing API test changes to `await buildTestApp()`.
-  `overrides` replaces dependencies: `health.test.ts` builds its own app today with the memory
-  adapter and its own `checkDatabase`, and switches to `buildTestApp({ checkDatabase })`.
+  migrations in `apps/api/drizzle` with `drizzle-orm/pglite/migrator`. Each test file does this
+  once, in a `beforeAll` hook, which has its own timeout, so the first test does not pay for it.
+- `buildTestApp(env, overrides)` becomes `async`. It clones that migrated database with PGlite's
+  `clone()`, so each test starts empty, and gives the clone to `createAuth` through
+  `drizzleAuthAdapter()`. That is `drizzleAdapter` with `transaction: true`, shared with
+  `createDatabaseAuth`, so the tests and production use the same options. Step 6 also passes the
+  clone to `buildApp` as `db`. Like `server.ts`, `buildTestApp` waits for `auth.$context`, so a bad
+  option fails there. Closing the app closes the clone, and `onTestFinished` closes the app if the
+  test did not. If set-up fails, the clone is closed at once: otherwise one typo in `buildApp`
+  leaves a database open per test, about 150 MB each. Every existing API test changes to
+  `await buildTestApp()`. `env` sets environment variables, as before. `overrides` replaces
+  dependencies: `health.test.ts` built its own app with the memory adapter and its own
+  `checkDatabase`, and now uses `buildTestApp({}, { checkDatabase })`.
+- The tests silence Better Auth's logger. Most database errors still print (`# SERVER_ERROR`), but
+  the ones Better Auth catches itself, such as a failing insert of the user row
+  (`422 FAILED_TO_CREATE_USER`), are hidden. `TEST_LOG_LEVEL=error pnpm test` shows them.
 - Measured on this machine with PGlite 0.5.16: starting takes about 640 ms, and a clone of a small
   database 75 to 110 ms.
 - **PGlite has one connection.** Inside `db.transaction()`, a query on `db` instead of `tx` waits
   for the transaction to end, and so waits forever (checked: it timed out after 3 s). On Postgres
   the same mistake runs on another pooled connection, outside the transaction. Inside a
-  transaction, use only `tx`. In the tests, a mistake shows up as Vitest's 5-second test timeout.
+  transaction, use only `tx`. In the tests, a mistake shows up as a 5-second test timeout, and then
+  a 10-second hook timeout, because the hook that closes the app waits too.
 - The session-refresh test fakes only `Date` (`vi.useFakeTimers({ toFake: ['Date'] })`), so it
   does not freeze PGlite's own timers.
-- Add `@electric-sql/pglite` to the catalog at exactly `0.5.16`, released 2026-11-09, and to the
-  API's dev dependencies. 0.6.0 is only four days old. Dev dependencies are left out of the Docker
-  image (`pnpm deploy --prod`), so the image does not grow.
+- Add `@electric-sql/pglite` to the catalog at exactly `0.5.16`, released 2026-11-09, the version
+  measured here. 0.5.17 (2026-11-19) and later releases exist and can be tried with the same suite.
+  It is a dev dependency of the API, with an override in `pnpm-workspace.yaml` that removes
+  drizzle-orm's optional peer link to it. Without the override, pnpm resolves PGlite as a peer of
+  drizzle-orm, and `pnpm deploy --prod` installs the resolved peers of a production dependency, so
+  PGlite would be in the API image: 26 MB more, never loaded (checked: `node_modules` in the
+  deploy output is 130 MB with it and 104 MB without). `@types/pg`, also a dev dependency, reaches
+  the image this way already. Two layouts keep PGlite out of the image (checked on pnpm 12.23): the
+  override with PGlite as an API dev dependency, which is what we use because the lockfile then has
+  no PGlite-suffixed variants of drizzle-orm and better-auth, and PGlite as a root dev dependency
+  with no override, which has those variants and installs PGlite in the web image's build stage too.
+  The pnpm setting `resolvePeersFromWorkspaceRoot: false` has no effect. `drizzle-orm/pglite` finds
+  PGlite through pnpm's default hoisting; if hoisting is ever turned off, the import fails with
+  `Cannot find package '@electric-sql/pglite' imported from drizzle-orm/pglite/driver.js`. A test
+  reads `pnpm-lock.yaml` and the `package.json` of every workspace project, and fails if the peer
+  link comes back or PGlite becomes a runtime dependency of any of them.
+- **Where PGlite differs from Postgres 17 through node-postgres.** Checked side by side, and the
+  whole suite also passes on Postgres 17 over node-postgres.
+  - Text sorts by code point (collation `C`) on PGlite and by `en_US.utf8` in production.
+    `lower()`, equality and `ILIKE` agree; `ORDER BY` on text does not. So step 6's
+    `ORDER BY lower(name)` orders differently in the tests: sort in JavaScript with the same
+    `Intl.Collator` as the web app, or write `ORDER BY lower(name) COLLATE "und-x-icu"`, which sorts
+    the same on both (checked on 8 strings). Tests assert an order only for names that sort the
+    same under both.
+  - PGlite runs one statement at a time, so a test cannot reproduce two requests racing in the
+    database; check that on the Docker stack (step 9).
+  - An error caught inside `db.transaction` makes the commit throw on PGlite (`25P02`), while
+    Postgres rolls back silently. Rethrow inside transactions.
+  - Raw `db.execute` returns `int8` as a number on PGlite and as a string on node-postgres. Typed
+    Drizzle selects agree (checked for the planned `accounts` columns), so use them, or cast.
+  - The class of a database error differs. Read `cause.code` and `cause.constraint`, which are the
+    same on both for the planned unique index (checked), and never use `instanceof`.
+- `buildTestApp` closes its database with the global `onTestFinished`, so it is for sequential
+  tests: under `describe.concurrent` the hook attaches to the wrong test, and from `beforeAll` it
+  throws (the clone is closed first, so nothing leaks).
 
 ### Web app
 
@@ -299,7 +355,7 @@ styles, which the Content-Security-Policy refuses, so they become classes in `ap
 Each step leaves `pnpm test` and `pnpm typecheck` passing.
 
 1. **Tests on PGlite (D3).** Add the dependency, `createTestDatabase()` and the async
-   `buildTestApp(overrides)`, and move every existing API test to it, `health.test.ts` included.
+   `buildTestApp(env, overrides)`, and move every existing API test to it, `health.test.ts` included.
    Nothing else changes yet. This step comes first because it carries the most uncertainty: if
    PGlite turns out too slow or awkward, we can change course before any accounts code depends on
    it. Done when the suite passes with no memory adapter, and its run time is noted in the pull
@@ -309,23 +365,23 @@ Each step leaves `pnpm test` and `pnpm typecheck` passing.
 4. **Table and migration.** Add `accounts-schema.ts`, run `pnpm db:generate`, and read the `0003`
    SQL. Done when `docker compose up --build` applies it on Postgres 17 and `\d accounts` in `psql`
    shows the columns, both `CHECK`s and the unique index.
-5. **Logs.** Add `log.ts`, the serializer in `buildApp` and Better Auth's `onAPIError.onError`, with
-   the log tests below. Before the accounts routes, so their errors are clean from the start.
+5. **Logs.** Add `log.ts`, the serializer in `buildApp`, and in `createAuth` `onAPIError: { throw: true }`
+   and a `logger.log` that cleans errors, with the log tests below. Before the accounts routes, so
+   their errors are clean from the start. `buildTestApp` gets a third parameter for Fastify options,
+   because the log tests need a pino stream.
 6. **API.** Add `db` to `AppDependencies`, `accounts.ts`, `account-routes.ts` and the error mapping,
    with the API tests below.
 7. **Web.** Add `sendJson`, `onSessionEnded`, the money and date helpers, the fetchers, the tab, the
    page, the drawer and the dashboard card, with the web tests below.
 8. **Docs.**
-   - **README.md:**
-     - "The tests need no database" now says they run Postgres in-process with PGlite;
+   - **README.md** (the "tests need no database" sentence was already corrected in step 1):
      - the opening lines mention the Accounts tab;
      - the `DEFAULT_CURRENCY` row says it must be a current ISO 4217 code, and that withdrawn
        codes such as BGN and HRK stop the API from starting;
      - the README says "account" for a sign-in ("create an account", "Accounts and sign-in");
        reword those to "sign-in" or "user" so the word means money accounts only.
-   - **CLAUDE.md:**
-     - the test database: PGlite, `buildTestApp()` is async, and no Postgres 18-only SQL;
-     - inside `db.transaction()`, use only `tx`, because PGlite has one connection;
+   - **CLAUDE.md** (step 1 already added the PGlite test database, the rule to use only `tx` inside
+     a transaction, the dependency layout, and corrected the memory adapter sentences):
      - `db` in `AppDependencies`, and the rule that queries filter by user in the same statement;
      - money: `bigint` minor units, `…Minor` names, the currency table, formatting from strings;
      - request bodies parsed with Zod in the handler (D14), and response schemas without transforms;
@@ -363,11 +419,21 @@ The new tests keep to the project's rules: no Postgres server and no jsdom.
 - **Logs**, captured through a pino stream:
   - a database failure during `POST /api/accounts` answers `500`, and the log lines contain neither
     the account name nor the amount, but do contain the Postgres error code;
-  - a database failure during sign-up answers `500`, and neither pino's lines nor Better Auth's
-    `console.error` output contain the email or the password hash;
+  - when the password row cannot be written, sign-up answers `500` with
+    `{ code: 'INTERNAL_SERVER_ERROR', … }`, and when the user row cannot be written, `422
+    FAILED_TO_CREATE_USER`. In both, neither pino's lines nor anything written to the console
+    contain the email or the password hash, with Better Auth's log level at `silent` and at `error`;
+  - the phase 1.1 answers are unchanged: wrong password `401`, closed sign-up `400`, another origin `403`;
   - `cleanError` on a `DrizzleQueryError` keeps the query text and `constraint`, and drops `params`
     and `detail`.
-- **The phase 1.1 tests** still pass, now with Better Auth on PGlite.
+- **The test database** (step 1, `test-database.test.ts`): every migration is applied; each test gets
+  an empty database of its own; the database is closed with the app, and also when set-up fails;
+  PGlite stays out of the production install.
+- **Sign-up is atomic** (step 1, `auth.test.ts`): when the password row cannot be written, no user
+  row is left behind. It checks `transaction: true`, which no test covered before.
+- **The phase 1.1 tests** still pass, now with Better Auth on PGlite. The closed sign-up test now
+  checks its reason (`400 EMAIL_PASSWORD_SIGN_UP_DISABLED`), because a broken database would also
+  have satisfied "4xx or 5xx".
 
 **Shared:**
 
@@ -454,19 +520,31 @@ steps 2 to 6 on port 5173.
 - **PGlite runs Postgres 18; production runs 17.** PGlite 0.5.16 reports PostgreSQL 18.6, and it
   accepts `uuidv7()`, which Postgres 17 does not have. A migration or query using something new in
   18 passes the tests and fails in production. Step 4 and end-to-end check 1 apply the migration
-  on Postgres 17, and CLAUDE.md gets the rule. Both use the libc locale provider, and PGlite's
-  `lower('ÄRZTE')` gives `ärzte`, so the case-insensitive name check should behave the same; the
-  tests use ASCII names.
+  on Postgres 17, and CLAUDE.md gets the rule. `lower()`, equality and `ILIKE` give the same
+  results on both, so the case-insensitive name check behaves the same, but text sort order does
+  not (see "Test database").
 - **PGlite has one connection.** Code that queries `db` inside a transaction hangs in the tests
-  and quietly runs outside the transaction in production. The CLAUDE.md rule and the 5-second
-  test timeout catch it. Better Auth routes its own calls inside a transaction to the transaction
-  (`@better-auth/core`, `context/transaction.mjs`), which step 1 confirms in practice.
+  and quietly runs outside the transaction in production. The CLAUDE.md rule and the test and
+  hook timeouts catch it. Better Auth routes its own calls inside a transaction to the transaction
+  (`@better-auth/core`, `context/transaction.mjs`). The sign-up tests confirm it: they run with
+  `transaction: true`.
 - **PGlite is young.** It is at 0.x and releases often. Pin an exact version and run the whole
   suite on each upgrade. If it gets in the way, the fallback is the "Memory fake" option the owner
   turned down: an interface with an in-memory version for tests.
-- **Test run time.** Each API test file pays about 0.6 s to start PGlite and apply the migrations,
-  and each test about 0.1 s to clone. Fine for now. If the suite grows slow, share one database
-  per file and give each test its own users.
+- **Test run time and memory.** Measured on a 10-core, 16 GB machine with little else running, the
+  API suite went from 1.2 to 1.4 s (34 tests, 3 s of CPU time) to 5.0 to 5.8 s (40 tests, 20 s of
+  CPU time). The test processes peak at about 2.9 GB together, and the largest at 1.4 to 1.8 GB
+  (sampled every 40 ms). A started PGlite takes 0.6 to 0.8 GB, and a clone 80 to 180 MB more. A
+  small CI runner starts fewer test processes at once, so it needs less in total. If it grows too
+  slow or too big, there are two ways out. Share one database per file and `TRUNCATE` between
+  tests: a few ms instead of about 100 ms, and one instance instead of two. Or build the migrated
+  database once in a Vitest `globalSetup` and load it in each file: 140 ms instead of 600 ms to
+  start and 250 MB less per file, but in watch mode a new migration is ignored until the watcher
+  restarts.
+- **The dependency layout is easy to undo.** Adding PGlite to the API's `dependencies` ships it
+  (checked: 26 MB more), and deleting the override brings the peer link back. A test checks both.
+  The override relies on pnpm honouring `-` for a peer edge, which pnpm 12.23 does; that test fails
+  if a pnpm upgrade stops it.
 - **A stricter currency check can stop a running server.** A server whose `DEFAULT_CURRENCY` is a
   withdrawn code (Node 26 accepted ANG, BGN, CUC, HRK, SLL, XDR, XSU and ZWL) refuses to start
   after the upgrade, with the schema's message. The README says so.
@@ -474,9 +552,10 @@ steps 2 to 6 on port 5173.
   decides (D15), and a person whose keypad does not match their locale can get the other reading.
   The form shows the amount as it will be saved while the person types, so a misreading is visible
   before saving.
-- **Better Auth's error hook is unfamiliar.** `onAPIError.onError` replaces Better Auth's own
-  error logging. If its arguments differ from what the code reading suggests, the sign-up log test
-  fails in step 5.
+- **Better Auth's error paths are unfamiliar.** Two of them print the raw error (see Logs).
+  `onAPIError: { throw: true }` changes how errors reach `auth-routes.ts`. The existing sign-in
+  tests and the log tests check that the 4xx answers stay the same, and that the 500 is
+  `{ code, message }`.
 - **Currency table upkeep.** A new ISO currency needs a code change. Removing an entry would break
   accounts that use it, so entries stay forever.
 - **The "share of total" note only appears with one currency.** Until exchange rates arrive
@@ -489,3 +568,48 @@ steps 2 to 6 on port 5173.
     - bring archiving (D11). Archive only at a zero balance, and decide whether names stay unique
       among archived accounts (D10), so that a closed "ING Checking" need not block a new one.
   - **Sharing:** changes `accounts.ts` and adds a membership table (D8).
+
+## Notes from building it
+
+**Step 1 (tests on PGlite)**, built with PGlite 0.5.16, drizzle-orm 0.45.4 and Better Auth 1.7.28.
+Where the code differs from the plan, or the plan was wrong:
+
+- **Run time, for the pull request.** The API suite went from 34 tests in 1.2 to 1.4 s (3 s of CPU
+  time) to 40 tests in 5.0 to 5.8 s (20 s of CPU time). The whole repository's `pnpm test` takes
+  about 7 s. Memory is in "Risks". The first test of a file takes 0.15 to 0.5 s on a quiet machine,
+  because the template database is built in a `beforeAll` hook with a 30 s timeout. The hook takes
+  0.6 s alone and 1.1 to 1.6 s when the files run in parallel under load. Built inside the first
+  test it took 0.8 to 1.0 s alone and 1.5 to 2.9 s in a parallel run, against the 5 s test timeout.
+- **PGlite stays out of the production image only with the override, given PGlite as an API dev
+  dependency.** The plan said dev dependencies stay out of the Docker image, which is wrong for this
+  package. See "Test database" for the mechanism. A root dev dependency also works without the
+  override, but then the lockfile carries PGlite-suffixed variants of drizzle-orm and better-auth,
+  and the web image's build stage installs PGlite too (checked). I first put PGlite in the
+  workspace root with the override and credited the root placement; a review showed that the
+  override does the work there.
+- **`buildTestApp(env, overrides)`**, not `buildTestApp(overrides)`, because `env` was already the
+  first parameter in the existing tests.
+- **Added to `src/`:** `drizzleAuthAdapter()` in `auth.ts`, so the server and the tests share the
+  adapter settings, and `DrizzleDb` in `db/client.ts`. Both the node-postgres and the PGlite
+  database satisfy `DrizzleDb`. PGlite types `clone()` as `PGliteInterface`, which drizzle does not
+  accept, so `support.ts` casts the result to `PGlite`; it is one.
+- **Added to the tests:** `test-database.test.ts`, a sign-up atomicity test, a pinned reason for the
+  closed sign-up test, and `TEST_LOG_LEVEL`. See "Tests".
+- **Mutation check.** Of 17 deliberate breaks of production and helper code, the suite caught 15.
+  It catches the same 13 production breaks as before the move, and also a column name that drifts
+  from the migration. The atomicity test then caught `transaction: true`, which had survived, so
+  16 of 17 are caught. The one that survives is the `await auth.$context` line, which has no
+  effect on Better Auth 1.7.28 because it does no database work at start-up. The line stays,
+  because `server.ts` waits for it too.
+- **Limits of the helper.** Every file that imports `support.ts` starts a PGlite (about 1 s and
+  1 GB), so import it only to build apps. It needs Vitest's default `isolate: true`: with
+  `--no-isolate --maxWorkers=1` the template is shared across files and closed by the first. It is
+  for sequential tests (see "Test database").
+- **Found on the way, and not caused by this step.** On the phase 1.1 code, when the password row
+  cannot be written, sign-up prints the SQL parameters, which include the password hash, through
+  `console.error('# SERVER_ERROR: ')`, and answers `500` with the JSON body `null`. When the user
+  row cannot be written, Better Auth answers `422` and, at log level `error`, prints the
+  parameters, with the email and no hash. `onAPIError: { throw: true }` fixes the body and the
+  console, but the error then reaches `auth-routes.ts`, whose `request.log.error({ err })` prints
+  the parameters, hash included (checked), until step 5 adds `cleanError`. So it is not a one-line
+  fix: apply it together with the serializer. See "Logs stay free of money data".

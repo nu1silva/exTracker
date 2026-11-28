@@ -6,6 +6,8 @@ engineStrict: true
 
 # One pinned version per dependency, used through "catalog:" in each package.json.
 catalog:
+  # Postgres in WebAssembly, for the API tests only. It runs Postgres 18; production runs 17.
+  '@electric-sql/pglite': 0.5.16
   '@fontsource-variable/archivo': 5.3.0
   '@tanstack/react-query': 5.108.4
   '@types/node': 26.6.11
@@ -27,6 +29,14 @@ catalog:
   vite: 8.4.0
   vitest: 5.1.2
   zod: 4.6.7
+
+# PGlite is a dev dependency of the API, for its tests. pnpm would resolve it as an optional peer of
+# drizzle-orm, and `pnpm deploy --prod` installs the resolved peers of a production dependency, so
+# PGlite would be in the API image (26 MB, never loaded). This override removes that peer link.
+# drizzle-orm/pglite still finds PGlite through pnpm's default hoisting. Keep PGlite out of the
+# API's `dependencies`: as a runtime dependency it ships. A test checks both.
+overrides:
+  'drizzle-orm>@electric-sql/pglite': '-'
 
 # esbuild (pulled in by drizzle-kit) only checks its binary in its install script; the binary comes from npm.
 allowBuilds:

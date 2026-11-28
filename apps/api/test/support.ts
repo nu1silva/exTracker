@@ -1,8 +1,13 @@
-import { memoryAdapter } from 'better-auth/adapters/memory';
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { LightMyRequestResponse } from 'fastify';
-import { buildApp } from '../src/app.ts';
-import { createAuth } from '../src/auth.ts';
+import { afterAll, beforeAll, onTestFinished } from 'vitest';
+import { buildApp, type AppDependencies } from '../src/app.ts';
+import { createAuth, drizzleAuthAdapter } from '../src/auth.ts';
 import { loadConfig, type Config } from '../src/config.ts';
+import * as schema from '../src/db/schema.ts';
 
 export const APP_URL = 'http://localhost:8080';
 export const PASSWORD = 'correct horse battery';
@@ -12,21 +17,76 @@ export function testConfig(env: Record<string, string> = {}): Config {
     DATABASE_URL: 'postgres://test@localhost/test',
     APP_URL,
     AUTH_SECRET: 'test-secret-that-is-long-enough-0123456789abcdef',
-    LOG_LEVEL: 'silent',
+    // Silent hides the database errors that Better Auth catches itself. TEST_LOG_LEVEL=error shows them.
+    LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
     ...env,
   });
 }
 
-/** The real app with Better Auth on the memory adapter, so no test needs Postgres. */
-export function buildTestApp(env: Record<string, string> = {}) {
+const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url));
+
+function wrap(client: PGlite) {
+  return { client, db: drizzle({ client, schema }) };
+}
+
+/**
+ * PGlite (Postgres in WebAssembly, so no server) with every migration applied. Production runs
+ * Postgres 17 and PGlite is 18, so keep to SQL that both accept.
+ */
+export async function createTestDatabase() {
+  const database = wrap(await PGlite.create());
+  await migrate(database.db, { migrationsFolder });
+  return database;
+}
+
+// Starting PGlite and migrating takes about a second, so each test file does it once, in a hook,
+// and every test gets a copy. Every file that imports this module starts one, so import it only to
+// build apps. It relies on Vitest loading modules again for every test file (isolate: true, the default).
+let template: ReturnType<typeof createTestDatabase> | undefined;
+
+function templateDatabase() {
+  return (template ??= createTestDatabase());
+}
+
+// A hook gets 10 s by default, not the 5 s of a test. It takes 0.6 s alone and a few seconds when
+// the machine is busy with other builds, and a small CI runner is slower, so allow 30 s: only a
+// hang should fail here.
+beforeAll(async () => {
+  await templateDatabase();
+}, 30_000);
+
+afterAll(async () => {
+  await template?.then(({ client }) => client.close(), () => {});
+});
+
+async function copyOfTemplate() {
+  // clone() is typed as PGliteInterface, but it returns a PGlite, which drizzle needs.
+  return wrap((await (await templateDatabase()).client.clone()) as PGlite);
+}
+
+/**
+ * The real app with Better Auth on a PGlite database of its own, so no test needs a Postgres
+ * server. `env` sets environment variables; `overrides` replaces dependencies, such as `checkDatabase`.
+ */
+export async function buildTestApp(env: Record<string, string> = {}, overrides: Partial<AppDependencies> = {}) {
   const config = testConfig({ AUTH_SIGNUP_ENABLED: 'true', ...env });
-  // The memory adapter keeps one array per table, named like the models in src/auth.ts.
-  const auth = createAuth({
-    database: memoryAdapter({ users: [], sessions: [], auth_accounts: [], verifications: [] }),
-    config,
-  });
-  const app = buildApp({ checkDatabase: async () => {}, auth, config });
-  return { app, auth, config };
+  const { client, db } = await copyOfTemplate();
+  try {
+    const auth = createAuth({ database: drizzleAuthAdapter(db), config });
+    // As in server.ts, wait for Better Auth's start-up, so a bad option fails here.
+    await auth.$context;
+    const app = buildApp({ checkDatabase: async () => {}, auth, config, ...overrides });
+    app.addHook('onClose', () => client.close());
+    // A test that forgot to close its app would leak a whole database. Closing an app twice is
+    // harmless. This is the global hook, so it is for sequential tests and not for beforeAll.
+    onTestFinished(() => app.close());
+    return { app, auth, config, db };
+  } catch (error) {
+    // Without this, every test that fails to build its app would leave a database open, 80 to
+    // 180 MB each, until the process ends.
+    await client.close();
+    throw error;
+  }
 }
 
 type App = ReturnType<typeof buildApp>;

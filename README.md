@@ -122,7 +122,8 @@ pnpm typecheck    # TypeScript strict mode, every package
 pnpm build
 ```
 
-The tests need no database: the API tests run Better Auth on its in-memory adapter.
+The tests need no database server: the API tests run Postgres inside the test process, using
+[PGlite](https://pglite.dev) (Postgres compiled to WebAssembly) with the real migrations applied.
 
 ## Database migrations
 
