@@ -83,8 +83,9 @@ docker compose up --build                             # full stack on http://loc
   - Raw `db.execute` returns `int8` as a number on PGlite and as a string on node-postgres; typed
     Drizzle selects agree. Read database errors from `cause.code` and `cause.constraint`, not with
     `instanceof`: the class differs.
-  - Call `buildTestApp()` inside a test or `beforeEach`, never `beforeAll` or `describe.concurrent`:
-    it closes its database with the global `onTestFinished`.
+  - Call `buildTestApp()` inside a test or `beforeEach`, never `beforeAll` or in concurrent tests
+    (`describe.concurrent`, `it.concurrent`): it closes its database with the global
+    `onTestFinished`. The suite also needs Vitest's default `isolate: true`.
 - **Protected routes use `{ preHandler: app.requireSession }`** (`apps/api/src/session.ts`), then
   `signedInUser(request)` for the user. It answers 401 without a session, passes on the cookie
   Better Auth sends when it extends a session, and refuses any write (not `GET`, `HEAD` or

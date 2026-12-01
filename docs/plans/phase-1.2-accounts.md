@@ -232,8 +232,9 @@ place:
   the same mistake runs on another pooled connection, outside the transaction. Inside a
   transaction, use only `tx`. In the tests, a mistake shows up as a 5-second test timeout, and then
   a 10-second hook timeout, because the hook that closes the app waits too.
-- The session-refresh test fakes only `Date` (`vi.useFakeTimers({ toFake: ['Date'] })`), so it
-  does not freeze PGlite's own timers.
+- The session-refresh test fakes only `Date` (`vi.useFakeTimers({ toFake: ['Date'] })`). Better
+  Auth's password hashing waits on `setImmediate`, so sign-up hangs when every timer is faked, which
+  is the default. PGlite itself works with faked timers (checked).
 - Add `@electric-sql/pglite` to the catalog at exactly `0.5.16`, released 2026-11-09, the version
   measured here. 0.5.17 (2026-11-19) and later releases exist and can be tried with the same suite.
   It is a dev dependency of the API, with an override in `pnpm-workspace.yaml` that removes
@@ -541,6 +542,13 @@ steps 2 to 6 on port 5173.
   database once in a Vitest `globalSetup` and load it in each file: 140 ms instead of 600 ms to
   start and 250 MB less per file, but in watch mode a new migration is ignored until the watcher
   restarts.
+- **Timeouts have little room under heavy load, and a slow query cannot be interrupted.** The
+  slowest single test took 1.0 s on a quiet machine, 1.2 s under 10 busy loops, 3.0 s under 40 and
+  4.4 s under 80 (a load average near 100), against the 5 s test timeout, which stays at its
+  default. The template hook peaked at 8.8 s of its 30 s. Raise `testTimeout` if a CI runner
+  flakes. PGlite runs a query on the main thread, so a slow or endless one blocks the whole
+  process: Vitest's timeouts only fire once it returns, and `statement_timeout` is ignored. Give
+  CI a job-level timeout when it is added.
 - **The dependency layout is easy to undo.** Adding PGlite to the API's `dependencies` ships it
   (checked: 26 MB more), and deleting the override brings the peer link back. A test checks both.
   The override relies on pnpm honouring `-` for a peer edge, which pnpm 12.23 does; that test fails
@@ -604,7 +612,8 @@ Where the code differs from the plan, or the plan was wrong:
 - **Limits of the helper.** Every file that imports `support.ts` starts a PGlite (about 1 s and
   1 GB), so import it only to build apps. It needs Vitest's default `isolate: true`: with
   `--no-isolate --maxWorkers=1` the template is shared across files and closed by the first. It is
-  for sequential tests (see "Test database").
+  for sequential tests (see "Test database"). `health.test.ts` builds a database it never uses
+  (about 1.2 s alone, 14% of a single-worker run); that is accepted, for one way of building apps.
 - **Found on the way, and not caused by this step.** On the phase 1.1 code, when the password row
   cannot be written, sign-up prints the SQL parameters, which include the password hash, through
   `console.error('# SERVER_ERROR: ')`, and answers `500` with the JSON body `null`. When the user

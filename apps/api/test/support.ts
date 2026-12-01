@@ -33,9 +33,15 @@ function wrap(client: PGlite) {
  * PGlite (Postgres in WebAssembly, so no server) with every migration applied. Production runs
  * Postgres 17 and PGlite is 18, so keep to SQL that both accept.
  */
-export async function createTestDatabase() {
+export async function createTestDatabase(folder = migrationsFolder) {
   const database = wrap(await PGlite.create());
-  await migrate(database.db, { migrationsFolder });
+  try {
+    await migrate(database.db, { migrationsFolder: folder });
+  } catch (error) {
+    // A broken migration must not leave a started PGlite (about 0.6 GB) behind in every file.
+    await database.client.close();
+    throw error;
+  }
   return database;
 }
 

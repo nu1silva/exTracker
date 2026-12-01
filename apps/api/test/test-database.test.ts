@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
-import { buildTestApp, signUp } from './support.ts';
+import { buildTestApp, createTestDatabase, signUp } from './support.ts';
 
 // What every later test relies on: real migrations, and a database of its own for each test.
 
@@ -52,6 +52,17 @@ describe('the test database', () => {
     await app.close();
 
     await expect(db.execute(sql`select 1`)).rejects.toThrow();
+  });
+
+  it('closes the database it started when a migration fails', async () => {
+    const create = vi.spyOn(PGlite, 'create');
+    try {
+      await expect(createTestDatabase('/no/such/migrations')).rejects.toThrow();
+      const started = (await create.mock.results[0]?.value) as PGlite;
+      expect(started.closed).toBe(true);
+    } finally {
+      create.mockRestore();
+    }
   });
 
   it('closes its database when set-up fails, so a typo does not leak one per test', async () => {
