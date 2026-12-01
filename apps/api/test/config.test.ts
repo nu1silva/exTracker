@@ -50,6 +50,12 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...required, DEFAULT_CURRENCY: 'XYZ' })).toThrow(/DEFAULT_CURRENCY/);
     expect(() => loadConfig({ ...required, DEFAULT_LOCALE: 'not a locale' })).toThrow(/DEFAULT_LOCALE/);
   });
+
+  it('rejects a currency ISO 4217 has withdrawn, although Intl still lists it', () => {
+    for (const code of ['BGN', 'HRK']) {
+      expect(() => loadConfig({ ...required, DEFAULT_CURRENCY: code })).toThrow(/DEFAULT_CURRENCY/);
+    }
+  });
 });
 
 describe('loadMigrateConfig', () => {

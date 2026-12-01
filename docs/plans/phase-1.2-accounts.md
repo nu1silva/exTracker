@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Step 1 (tests on PGlite) is built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Steps 1 (tests on PGlite) and 2 (currency table) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -622,3 +622,18 @@ Where the code differs from the plan, or the plan was wrong:
   console, but the error then reaches `auth-routes.ts`, whose `request.log.error({ err })` prints
   the parameters, hash included (checked), until step 5 adds `cleanError`. So it is not a one-line
   fix: apply it together with the serializer. See "Logs stay free of money data".
+
+**Step 2 (currency table)**, from the SIX list published on 2026-09-17:
+
+- **Regenerating.** The XML marks a fund on the `CcyNm` element (`<CcyNm IsFund="true">`), not on
+  `Ccy`. Reading it from `Ccy` keeps the funds and gives 165 codes. A country with no universal
+  currency has no `Ccy` element, and a currency listed for several countries (EUR, USD) repeats
+  with the same minor units. The result matches the plan: 155 codes, 16 with 0 minor units and 7
+  with 3. The funds left out are XAD, BOV, CLF, COU, MXV, CHE, CHW, USN, UYI and UYW.
+- **`currencyMinorUnits(code)` throws a `RangeError`** for a code that is not in the table, and
+  does not fall back to 2: a wrong guess would show an amount a hundred times too large or too
+  small. Codes reach it from the API, which only stores codes from the table, and entries stay
+  forever, so it should not throw in practice. It uses `Object.hasOwn`, so `constructor` is not
+  found on the prototype.
+- **Tests:** `packages/shared/test/currencies.test.ts`, and a config test that `DEFAULT_CURRENCY`
+  `BGN` and `HRK` are refused.
