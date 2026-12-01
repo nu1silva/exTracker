@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Steps 1 (tests on PGlite) and 2 (currency table) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table) and 3 (account schemas) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -637,3 +637,24 @@ Where the code differs from the plan, or the plan was wrong:
   found on the prototype.
 - **Tests:** `packages/shared/test/currencies.test.ts`, and a config test that `DEFAULT_CURRENCY`
   `BGN` and `HRK` are refused.
+
+**Step 3 (account schemas)**, in `packages/shared/src/accounts.ts`. Where the code differs from the plan:
+
+- **The year 0 is refused.** `z.iso.date()` accepts `0000-01-01`, but Postgres has no year 0: PGlite
+  answers `22008 date/time field value out of range`, so a typed date would have been a `500`.
+  `openingDate` in the input schemas therefore also needs a date from `0001-01-01` on. The response
+  schema keeps the plain `z.iso.date()`. Other odd years pass (`0026-11-27`, which a date field
+  produces while someone types the year), and the form shows the date before it saves.
+- **`institution` also accepts `null`**, so a response can be sent back as a body, and `null` is
+  the natural way for a client to clear it. Empty, blank and `null` all become `null`. A missing
+  `institution` stays missing: on create it means none, on edit it means unchanged.
+- **`updateAccountInputSchema`** is `createAccountInputSchema.omit({ currency: true }).partial()`
+  and not a second list of fields, so the two cannot drift. Both stay strict (tested).
+- **Added:** `accountTotalSchema` (one entry of `totals`), the length constants
+  `ACCOUNT_NAME_MAX_LENGTH` and `INSTITUTION_MAX_LENGTH`, for the form's `maxlength`, and the
+  inferred types. `balanceMinor` and the totals use `z.int()` without the single-amount limit,
+  because a sum may exceed it.
+- **Error messages** are short plain sentences (`Enter a name`, `Use at most 100 characters`,
+  `That amount is too large`, `Enter a valid date`). The API prefixes the field name (D14).
+- **Mutation check.** Four deliberate breaks (no year-0 check, a non-strict create schema, no
+  `.int()`, no `.trim()` on the name) each failed at least two tests.
