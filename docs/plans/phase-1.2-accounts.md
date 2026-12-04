@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs) and 6 (API) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs), 6 (API) and 7 (web) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -772,3 +772,56 @@ Where the code differs from the plan, or the plan was wrong:
   conflict never detected; the id not validated; totals not ordered; the list not sorted; no
   `requireSession` on `POST`; no body validation; no `mapWith`) were each caught by at least one
   test.
+
+**Step 7 (Web)**. Where the code differs from the plan, and what the checks found:
+
+- **Files added to the plan's list:** `account-types.ts` (labels), `account-form.ts` (the form's
+  values, `validateAccountForm`, `formFromAccount` and `currencyOptions`, all pure, so the Node tests
+  reach them) and `LoadError.tsx` (the "Cannot load … / Retry" block that the Accounts tab and the
+  dashboard card share). `AccountsPage.tsx` is the container and `AccountsView` its props-only view;
+  `AccountFormDrawer` holds the state and `AccountFormView` renders it.
+- **`onSessionEnded` takes `(error, query?)` and ignores the `me` query's own 401.** As the plan
+  wrote it, a 401 from `me` would invalidate `me`, which fetches again, fails again, and calls the
+  handler again. A test fakes the client and checks that the loop cannot start. The browser run
+  below ends a session with a drawer open and lands on `/login?next=/accounts/new`.
+- **The amount field in the edit form uses `formatPlainAmount`**, which writes the locale's decimal
+  mark with no grouping (`2140.00` in `en-IE`, `2140,00` in `nl-NL`). `formatMoney` would give
+  `€2,140.00`, and saving that unchanged would read the comma the wrong way. A test saves each
+  account unchanged in four locales and gets the same input back.
+- **A field with two problems shows the first message the schema gives** (a 101-character name with a
+  NUL character shows "Use at most 100 characters"). The mutation check found that no test pinned it.
+- **The save waits for the list before it navigates.** `AccountFormDrawer` awaits
+  `invalidateQueries(['accounts'])` and then navigates to `/accounts/:id`. Without the wait the page
+  would still hold the old list, not find the new id, and redirect to `/accounts`. The page redirects
+  on an id that is not in the list, and the browser run checked both addresses
+  (`/accounts/<unknown>` and `…/edit`).
+- **`NOT_FOUND` on a save** (the account was deleted in another tab) shows "This account no longer
+  exists." in the form and reloads the list, so the page then leaves the dead address. Not run in the
+  browser: it is covered by the message test and by reading the code.
+- **A duplicate name** (`ACCOUNT_NAME_TAKEN`) is shown under the Name field, with focus moved there, and
+  the drawer stays open. Other server errors go in the form's alert region.
+- **Styles.** `.figure`, `.tnum`, `.row`, `.btn-danger` and `.icon-btn` are copied from the designs
+  unchanged (checked line by line against `docs/designs/v1/components.css`). `.right` is not copied
+  because nothing uses it yet. `.row[aria-current="true"]` is in `app.css`, not in the copy of
+  `components.css`, so that file stays an unchanged copy. The drawer, the layout and the dashboard
+  grid are classes in `app.css`, with no inline styles.
+- **Tests:** web 52 to 239 (shared 58 and API 139 are as before). New files: `money.test.ts`,
+  `dates.test.ts` (it pins `TZ=Pacific/Kiritimati`, because `toISOString()` is only a day off in a
+  zone ahead of UTC), `session-ended.test.ts`, `account-logic.test.ts` and `accounts-views.test.tsx`;
+  `fetchers.test.ts` and `pages.test.tsx` grew. The views are checked with `renderToStaticMarkup`,
+  which writes `noValidate` and orders attributes its own way, so those tests match patterns.
+- **Mutation check.** 34 deliberate breaks: 5 in `money.ts` and `dates.ts`, and 29 in the grouping,
+  share, session, fetch, form, error-message and view code. 33 were caught at once. The one that
+  survived (the last message for a field winning over the first) got the test above, and is now caught.
+- **Checked in a real browser.** Playwright's Chromium drove the dev servers (Vite and the API on
+  Node) over Postgres 17, in an isolated container that was removed afterwards, with `StrictMode` on.
+  23 steps passed: signed-out redirect with `?next=`; sign-up; the empty dashboard card and tab; the
+  drawer opening with Name focused; empty-submit errors with focus on the first; adding three
+  accounts (two spellings of one institution become one group, with its total); a duplicate name;
+  Escape closing the drawer; edit with the currency locked; an unchanged save keeping the balance;
+  Back after a save not reopening the drawer; delete with the in-drawer question; unknown ids; deep
+  links; the dashboard card; no `style=` attributes; no sideways overflow at 390 px; and a `401` on
+  save sending the person to sign in. The console showed only the expected `401` and `409`
+  responses. I looked at the screenshots: they match the designs' layout, and errors are not red. The
+  Vite server sends no Content-Security-Policy, so the policy itself is left to step 9 in Docker.
+  The script was not committed.

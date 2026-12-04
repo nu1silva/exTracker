@@ -33,6 +33,9 @@ export function AppShell({ user, onSignOut, signingOut, signOutError, children }
             <NavLink to="/" end className="tab">
               Dashboard
             </NavLink>
+            <NavLink to="/accounts" className="tab">
+              Accounts
+            </NavLink>
           </nav>
           <div className="account">
             <button type="button" className="avatar" popoverTarget="account-menu" aria-label={`${user.name}, account`}>

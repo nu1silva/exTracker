@@ -47,3 +47,64 @@
 .ex .gate { display: grid; place-items: center; min-height: 100vh; padding: 32px var(--gutter); text-align: center; }
 .ex .gate-box { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; }
 .ex .gate-box p { margin: 0; }
+
+/* Page heading with an action, as on Accounts */
+.ex .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
+.ex .page-head-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ex .page-head-text p { margin: 0; }
+
+/* A page's data could not load. Not red: red is only for over the limit and for deleting. */
+.ex .load-error { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px 18px; border-radius: 12px; border-left: 4px solid var(--text-2); background: var(--raised); }
+.ex .load-error p { margin: 0; }
+
+/* Accounts, from docs/designs/v1/accounts.html. The rows are links here, so the selected one has
+   aria-current where the design has aria-pressed. */
+.ex .accounts-layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.ex .accounts-list { flex: 1 1 340px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ex .group-card { padding: 14px 20px 12px; }
+.ex .group-head { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 4px; }
+.ex .group-name { margin: 0; font-weight: 600; }
+.ex .account-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 60px; }
+.ex .row[aria-current="true"] { background: var(--raised); }
+.ex .row-main { display: flex; flex-direction: column; min-width: 0; }
+.ex .row-name { font-weight: 650; font-size: 15px; }
+.ex .row-side { display: flex; flex-direction: column; align-items: flex-end; }
+.ex .row-amount { font-weight: 650; font-size: 15px; }
+.ex .account-detail { flex: 999 1 600px; display: flex; flex-direction: column; gap: 26px; padding: 28px; }
+.ex .detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.ex .detail-title { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ex .detail-title p, .ex .account-detail > p { margin: 0; }
+.ex .detail-figure { font-size: 44px; overflow-wrap: anywhere; }
+.ex .empty-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 560px; }
+.ex .empty-card p { margin: 0; }
+
+/* The add and edit form: a native <dialog> opened with showModal(), docked to the right as in
+   the designs' Add record. The backdrop uses the same ink as the menu's shadow. */
+.ex .drawer { margin: 0 0 0 auto; padding: 0; width: min(480px, 100%); max-width: 100%; height: 100%; max-height: none; border: 0; background: var(--surface); color: var(--text); overflow-y: auto; }
+.ex .drawer::backdrop { background: rgb(16 27 45 / 0.5); }
+.ex .drawer-body { display: flex; flex-direction: column; gap: 18px; min-height: 100%; padding: 24px; }
+.ex .drawer-head { display: flex; align-items: center; justify-content: space-between; }
+.ex .drawer-head .icon-btn { margin-right: -10px; }
+.ex .drawer-title { margin: 0; font-size: 22px; font-weight: 700; font-stretch: 110%; }
+.ex .form-field { display: flex; flex-direction: column; gap: 6px; }
+.ex .field-note { margin: 0; }
+.ex .amount-row { display: flex; align-items: center; gap: 10px; }
+.ex .amount-code { font-weight: 600; font-size: 14px; }
+.ex .drawer-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.ex .delete-zone { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--line); }
+.ex .delete-confirm { display: flex; flex-direction: column; gap: 12px; }
+.ex .delete-confirm p { margin: 0; }
+
+/* Dashboard cards */
+.ex .dashboard-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 24px; align-items: start; }
+.ex .accounts-card { display: flex; flex-direction: column; gap: 10px; }
+.ex .accounts-card p { margin: 0; }
+.ex .accounts-card .account-row { min-height: 56px; }
+.ex .card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ex .card-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.ex .card-rows { display: flex; flex-direction: column; }
+
+@media (max-width: 760px) {
+  .ex .account-detail { padding: 18px; }
+  .ex .detail-figure { font-size: 36px; }
+}
