@@ -146,6 +146,18 @@
 .ex .category-row .swatch { width: 14px; height: 14px; }
 .ex .category-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ex .category-name { font-weight: 650; overflow-wrap: anywhere; }
+/* The color chips are radio buttons: the input is visually hidden but keeps keyboard focus, and the
+   chip shows the checked and the focused state, as the designs' pressed chip does. */
+.ex .color-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ex .color-fieldset legend { padding: 0; margin-bottom: 8px; }
+.ex .color-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.ex .chip:has(input:checked) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); background: var(--raised); }
+.ex .chip:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.ex .category-parent { display: flex; align-items: center; gap: 10px; margin: 0; }
+.ex .category-parent .swatch { width: 14px; height: 14px; }
+.ex .subcategory-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ex .subcategory-section h3 { margin: 0; }
+.ex .subcategory-list { display: flex; flex-direction: column; width: 100%; margin: 0; padding: 0; list-style: none; }
 .ex .category-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .ex .category-empty p { margin: 0; }
 

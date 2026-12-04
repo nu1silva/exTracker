@@ -19,6 +19,9 @@ export function App() {
         <Route path="accounts/:id" element={<AccountsPage />} />
         <Route path="accounts/:id/edit" element={<AccountsPage drawer="edit" />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings/categories/new" element={<SettingsPage drawer="add" />} />
+        <Route path="settings/categories/:id/new" element={<SettingsPage drawer="add-subcategory" />} />
+        <Route path="settings/categories/:id/edit" element={<SettingsPage drawer="edit" />} />
       </Route>
       {/* No other pages yet. Signed-out people then go on to sign in. */}
       <Route path="*" element={<Navigate to="/" replace />} />

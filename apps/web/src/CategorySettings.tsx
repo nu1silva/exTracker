@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { DEFAULT_CATEGORIES, type Category } from '@extracker/shared';
 import { addDefaultCategories, categoriesQueryKey } from './categories.ts';
+import { editCategoryPath, newCategoryPath } from './category-paths.ts';
 import { categoryTree, colorClass, type CategoryNode } from './category-tree.ts';
 import { isCategoryNameTaken, messageForCategoryError } from './category-errors.ts';
 import { FormError } from './auth-page.tsx';
@@ -36,6 +38,9 @@ function CategoryList({ title, nodes }: { title: string; nodes: CategoryNode[] }
                 {subcategories.length > 0 ? subcategories.map((sub) => sub.name).join(', ') : 'No subcategories'}
               </span>
             </span>
+            <Link className="btn" to={editCategoryPath(category.id)} aria-label={`Edit ${category.name}`}>
+              Edit
+            </Link>
           </li>
         ))}
       </ul>
@@ -51,11 +56,16 @@ export function CategorySettingsView(props: CategorySettingsViewProps) {
 
   return (
     <section id="categories" className="card settings-card" aria-labelledby="categories-title">
-      <div className="settings-row-text">
-        <h2 id="categories-title" className="h2">
-          Categories
-        </h2>
-        <span className="t2">Each category keeps its color wherever it appears.</span>
+      <div className="card-head">
+        <div className="settings-row-text">
+          <h2 id="categories-title" className="h2">
+            Categories
+          </h2>
+          <span className="t2">Each category keeps its color wherever it appears.</span>
+        </div>
+        <Link className="btn" to={newCategoryPath}>
+          Add category
+        </Link>
       </div>
 
       {status === 'loading' && (
