@@ -92,6 +92,18 @@ describe('createAccountInputSchema', () => {
     );
   });
 
+  it('refuses a NUL character in the name and the institution, which Postgres cannot store', () => {
+    expect(firstIssue(createAccountInputSchema.safeParse({ ...validCreate, name: 'a\u0000b' }))).toBe(
+      'name: Remove the null character',
+    );
+    expect(firstIssue(createAccountInputSchema.safeParse({ ...validCreate, institution: 'a\u0000b' }))).toBe(
+      'institution: Remove the null character',
+    );
+    expect(firstIssue(updateAccountInputSchema.safeParse({ name: '\u0000' }))).toBe('name: Remove the null character');
+    // Other control characters are fine for Postgres.
+    expect(createAccountInputSchema.safeParse({ ...validCreate, name: 'a\u0001b' }).success).toBe(true);
+  });
+
   it('refuses an empty or blank name', () => {
     for (const name of ['', '   ']) {
       expect(firstIssue(createAccountInputSchema.safeParse({ ...validCreate, name }))).toBe('name: Enter a name');

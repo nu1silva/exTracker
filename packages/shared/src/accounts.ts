@@ -19,17 +19,23 @@ export const amountMinorSchema = z
   .min(-MAX_AMOUNT_MINOR, 'That amount is too large')
   .max(MAX_AMOUNT_MINOR, 'That amount is too large');
 
+// Postgres text cannot hold a NUL character: the insert fails, and the API would answer 500.
+const noNulMessage = 'Remove the null character';
+const hasNoNul = (text: string) => !text.includes('\u0000');
+
 export const accountNameSchema = z
   .string()
   .trim()
   .min(1, 'Enter a name')
-  .max(ACCOUNT_NAME_MAX_LENGTH, `Use at most ${ACCOUNT_NAME_MAX_LENGTH} characters`);
+  .max(ACCOUNT_NAME_MAX_LENGTH, `Use at most ${ACCOUNT_NAME_MAX_LENGTH} characters`)
+  .refine(hasNoNul, noNulMessage);
 
 /** Empty, and `null`, become `null`: the account has no institution. */
 export const institutionSchema = z
   .string()
   .trim()
   .max(INSTITUTION_MAX_LENGTH, `Use at most ${INSTITUTION_MAX_LENGTH} characters`)
+  .refine(hasNoNul, noNulMessage)
   .nullable()
   .transform((institution) => (institution === '' ? null : institution));
 
