@@ -1,12 +1,16 @@
 import type { ReactNode } from 'react';
+import { DeleteUserSettings } from './DeleteUserSettings.tsx';
 import { ProfileSettings } from './ProfileSettings.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
+import { SecuritySettings } from './SecuritySettings.tsx';
 import { ThemeSettings } from './ThemeSettings.tsx';
 
 /** The sections that exist, in the order of the page. Each has an id on its card. */
 export const SETTINGS_SECTIONS = [
   { id: 'profile', label: 'Profile' },
   { id: 'appearance', label: 'Appearance' },
+  { id: 'security', label: 'Security' },
+  { id: 'data', label: 'Your data' },
 ] as const;
 
 /** The Settings tab, at /settings. The user comes from `me`, so the page loads nothing of its own. */
@@ -16,6 +20,8 @@ export function SettingsPage() {
     <SettingsView>
       <ProfileSettings user={user} />
       <ThemeSettings />
+      <SecuritySettings email={user.email} />
+      <DeleteUserSettings />
     </SettingsView>
   );
 }
