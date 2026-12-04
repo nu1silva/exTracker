@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs), 6 (API), 7 (web) and 8 (docs) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** Built, not yet merged. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs), 6 (API), 7 (web), 8 (docs) and 9 (end-to-end check) are done; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -493,16 +493,20 @@ Run in Docker (`docker compose up --build`), signed in as the first user from ph
 2. The header has an Accounts tab. It shows "No accounts yet" and an Add account button.
 3. Add "ING Checking" (ING, Checking, EUR, `2.140,00` on 1 Nov 2026), "Wise USD" (Wise, Wallet,
    USD, `310`) and "Revolut EUR" (revolut, Wallet, EUR, `85.50`). The heading reads "€2,225.50 and
-   $310.00 across 3 accounts", and the accounts are grouped by institution. Add a fourth account
+   US$310.00 across 3 accounts" (`en-IE` writes the dollar as `US$`), and the accounts are grouped by institution. Add a fourth account
    with institution "Revolut": it joins the same group.
 4. Adding a second "ing checking" shows that the name is taken.
 5. Edit ING Checking: rename it, change the opening balance. Currency cannot be changed.
 6. Delete Wise USD after confirming. The heading shows euros only.
 7. The dashboard's Accounts card lists the accounts and links to the tab.
 8. Sign out in a second tab. Back in the first tab, open Add account and save: the app sends you
-   to the sign-in page, and after signing in you are back on Accounts.
-9. Stop the `api` container and reload the Accounts tab. It shows "Cannot load your accounts" with
-   Retry, under the header. Start `api` again and press Retry.
+   to the sign-in page, and after signing in you are back where you were: the Add account drawer at
+   `/accounts/new`, with an empty form.
+9. Load the Accounts tab, and stop the `api` container before its accounts request is answered
+   (hold that one request in the browser's dev tools, or script it, as the run below did): it
+   shows "Cannot load your accounts" with Retry, under the header. Start `api` again and press
+   Retry. If instead the whole page is down when it loads, `/api/me` fails first and phase 1.1's
+   "Cannot reach exTracker" screen shows, with its own Retry and without signing anyone out.
 10. Open sign-up, create a second user in a private window, then close sign-up again. The second
     user sees no accounts. With the second user's cookie, `curl -X PATCH` on one of the first
     user's account ids, with `Origin` set to `APP_URL`, answers `404`. The same request without
@@ -849,3 +853,45 @@ Where the code differs from the plan, or the plan was wrong:
 - **Left alone:** the sign-up screens still say "Create an account", and Better Auth's message
   "An account with this email already exists" is in `auth-errors.ts`. The plan asked only for the
   README wording, so changing what people read on screen is a separate decision.
+
+**Step 9 (End-to-end check)**, run on 2026-12-04 in Chromium (Playwright), against a Compose project
+of its own (project name, volume, port 18080 and env file), so the stopped `extracker` project and its
+volume were not touched. Everything the run created was removed afterwards.
+
+- **Docker: all 13 steps pass**, on a fresh database. They included the `migrate` service exiting 0 with
+  four migrations recorded; the grouped list and the headings (`€2,225.50 and US$310.00 across 3
+  accounts`, then `€2,235.50 …` after the fourth account, which joined the `revolut` group with a
+  `€95.50` total); the taken name; the locked currency; the delete; the dashboard card; the
+  second user seeing no accounts; the `curl` checks (below); 375 px; the rows in `psql`; and the logs.
+  The first run had one failure, in my script: it expected an account address after Escape on
+  `/accounts/new`, which goes back to `/accounts`. I fixed the script and ran the whole list again
+  on a fresh database.
+- **The Content-Security-Policy gets no violations.** nginx sends `default-src 'self'; frame-ancestors
+  'none'; base-uri 'self'; form-action 'self'`. The run listened for `securitypolicyviolation` events
+  and read the console on sign-up, the dashboard, the Accounts tab, the drawer, the outage and
+  sign-in: none. The only console errors were the expected `401`s, one `409` and two `504`s. Vite's
+  dev server sends no policy, so this is the first run that checks it.
+- **Step 8 ends on the drawer.** The stale save sends to `/login?next=/accounts/new`, and after signing
+  in the address is `/accounts/new`: the Add account drawer, empty, not the list. It is where the
+  person was, so I left it. If it is not wanted, the drawer routes could be left out of `next`.
+- **Step 9, and what nginx answers.** With `api` stopped, nginx answers `504` after its 3 s
+  `proxy_connect_timeout`, not `502`. The Accounts page showed "Cannot load your accounts", with the
+  header and tabs, after the one automatic retry. After `docker compose start api`, nginx reached the
+  container again and Retry loaded the list. After `docker compose up -d api` recreated the container
+  (to close sign-up), nginx reached it too, so the README's way of switching sign-up works. With the
+  API down for the whole page load (checked on the dev servers) the person sees "Cannot reach
+  exTracker" and stays signed in.
+- **Step 10.** `PATCH` on the first user's account with the second user's cookie answers `404`
+  `{"code":"NOT_FOUND","message":"Account not found"}` with `Origin` set, and `403`
+  `{"code":"INVALID_ORIGIN",…}` without it. `DELETE` also answers `404`, the second user's list is
+  `{"accounts":[],"totals":[]}`, and the first user's account is unchanged in the database. With
+  sign-up closed, `/signup` shows "Sign-up is closed on this server".
+- **Steps 12 and 13.** `psql` shows three rows, with `200000`, `8550` and `1000` in cents, the dates
+  as written and an owner on each, and four migrations. The 30 `api` log lines hold no account name,
+  institution, amount, email address or password, and they do show the
+  `/api/accounts` requests, so the check was not looking at nothing.
+- **Development: steps 2 to 6 pass on port 5173**, with Postgres 17, `pnpm db:migrate`, `pnpm dev:api`
+  and `pnpm dev:web`, using the README's settings. The only console errors were a `401` and a `409`.
+- **Noticed, and left alone.** Shares are whole percents of the total, so they need not add up to
+  100 (95%, 4% and 0% for an account with 0.48%).
+- **The scripts were not committed.** They are in the session's scratchpad.
