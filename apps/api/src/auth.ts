@@ -4,6 +4,7 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@extracker/shared';
 import type { Config } from './config.ts';
 import type { Database, DrizzleDb } from './db/client.ts';
 import * as schema from './db/schema.ts';
+import { writeAuthLog } from './log.ts';
 
 export type AuthConfig = Pick<
   Config,
@@ -64,7 +65,14 @@ export function createAuth({ database, config }: CreateAuthOptions) {
       // tests check what production does.
       disableOriginCheck: false,
     },
-    logger: { level: betterAuthLogLevel[config.LOG_LEVEL], disabled: config.LOG_LEVEL === 'silent' },
+    // Better Auth prints errors from the database as they are, query values included, and the
+    // user row's failure at level error. writeAuthLog cleans them first.
+    logger: { level: betterAuthLogLevel[config.LOG_LEVEL], disabled: config.LOG_LEVEL === 'silent', log: writeAuthLog },
+    // Without this, an error that is not an API error (the password row or the session row could
+    // not be written) is printed raw by better-call's router, whatever the log level, and answered
+    // as `500 null`. With it, the error reaches auth-routes.ts, which logs it cleaned and answers
+    // { code, message }. API errors (wrong password, closed sign-up) still become responses.
+    onAPIError: { throw: true },
     // Off by default. Written out so nobody has to check.
     telemetry: { enabled: false },
   });

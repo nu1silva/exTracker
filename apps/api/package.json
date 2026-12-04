@@ -26,6 +26,7 @@
     "drizzle-orm": "catalog:",
     "fastify": "catalog:",
     "pg": "catalog:",
+    "pino-std-serializers": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -22,6 +22,8 @@ catalog:
   drizzle-orm: 0.45.4
   fastify: 5.12.8
   pg: 8.23.1
+  # The error serializer Fastify's logger (pino) uses. Same version as pino's own copy.
+  pino-std-serializers: 7.1.0
   react: 19.3.1
   react-dom: 19.3.1
   react-router: 8.5.3

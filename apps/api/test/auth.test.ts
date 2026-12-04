@@ -79,19 +79,11 @@ describe('sign-in with email and password', () => {
       // Makes writing the password row fail, after the user row was written.
       await built.db.execute(sql`alter table auth_accounts add constraint reject_every_row check (false)`);
 
-      // Better Auth prints the failed query to the console, parameters and password hash included.
-      // That would fill the log of a passing run; step 5 removes the print.
-      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-      let response: Awaited<ReturnType<typeof postJson>>;
-      try {
-        response = await postJson(app, '/api/auth/sign-up/email', {
-          name: 'Sam',
-          email: 'sam@example.com',
-          password: PASSWORD,
-        });
-      } finally {
-        quiet.mockRestore();
-      }
+      const response = await postJson(app, '/api/auth/sign-up/email', {
+        name: 'Sam',
+        email: 'sam@example.com',
+        password: PASSWORD,
+      });
 
       // 500, not just any error: a sign-up refused before the database would leave no user either.
       expect(response.statusCode).toBe(500);

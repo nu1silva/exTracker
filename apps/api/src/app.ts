@@ -13,6 +13,7 @@ import {
 import type { Auth } from './auth.ts';
 import { authRoutes } from './auth-routes.ts';
 import type { Config } from './config.ts';
+import { cleanError } from './log.ts';
 import { createRequireSession, signedInUser } from './session.ts';
 
 export interface AppDependencies {
@@ -40,7 +41,17 @@ const errorJsonSchema = toResponseSchema(apiErrorSchema);
 
 export function buildApp(dependencies: AppDependencies, options: FastifyServerOptions = {}) {
   const { auth, config } = dependencies;
-  const app = Fastify(options);
+  // Every `log.*({ err })` call goes through cleanError, so query values stay out of the logs.
+  // Fastify keeps its own `req` and `res` serializers next to this one.
+  const loggerOptions = options.logger === true ? {} : options.logger;
+  // Typed, so Fastify() takes its default (HTTP/1) overload and not the HTTP/2 one.
+  const serverOptions: FastifyServerOptions = {
+    ...options,
+    logger: loggerOptions
+      ? { ...loggerOptions, serializers: { ...loggerOptions.serializers, err: cleanError } }
+      : options.logger,
+  };
+  const app = Fastify(serverOptions);
 
   app.decorate('requireSession', createRequireSession(auth));
   app.decorateRequest('user', null);

@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table) and 3 (account schemas) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas) and 5 (logs) are built, step 4 (table and migration) is not yet; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -658,3 +658,38 @@ Where the code differs from the plan, or the plan was wrong:
   `That amount is too large`, `Enter a valid date`). The API prefixes the field name (D14).
 - **Mutation check.** Four deliberate breaks (no year-0 check, a non-strict create schema, no
   `.int()`, no `.trim()` on the name) each failed at least two tests.
+
+**Step 5 (logs)**, built before step 4, because it does not need the table. Where the code differs from the plan:
+
+- **`pino-std-serializers` is a new dependency of the API** (catalog, 7.1.0, the version Fastify's pino
+  already uses, so the lockfile only gains the link). The plan said other errors "pass through
+  pino's usual error serializer", but pino is not importable from the API under pnpm, and Fastify
+  does not re-export the serializer.
+- **`cleanError` also cleans a query error inside a `cause` chain.** pino's serializer appends the
+  message and stack of every cause to the error's own, so a `DrizzleQueryError` wrapped in another
+  error would have put its parameters back into the log. The wrapper is serialized without its
+  cause, and the cause is cleaned on its own. `cleanError` also drops the values from the stack: it
+  starts with the message, so only the frames after it are kept.
+- **A query error is found by its shape** (`query` is a string, `params` an array), not with
+  `instanceof`, because pnpm can install drizzle-orm twice and then the class differs.
+- **The Postgres `message` is kept, as planned, but it can hold a value** for a few errors
+  (`invalid input syntax for type uuid: "…"`). Our routes validate ids, dates and amounts with Zod
+  before they reach the database, so it should not happen. If a later route lets raw text reach a
+  typed column, drop `message` there.
+- **`buildApp` builds its options as a `FastifyServerOptions` value** before calling `Fastify()`.
+  Spreading `options` straight into the call made TypeScript pick the HTTP/2 overload.
+- **`writeAuthLog` (in `log.ts`) writes to the console** as `[Better Auth] message …`, without the
+  timestamp and colors of Better Auth's own format, because `createAuth` has no access to the
+  Fastify logger. It only cleans arguments that are errors.
+- **The sign-up atomicity test no longer needs its `console.error` spy**: with `throw: true`
+  nothing is printed.
+- **Tests:** `test/logs.test.ts` (9 tests): `cleanError` on a real failed query from PGlite, wrapped
+  in another error, and on other errors; the app's logger through a failing route and a direct
+  `log.error`; and sign-up with the password row and with the user row refused, each at Better
+  Auth's level `silent` and `error`. Those check pino's lines and every console call for the email,
+  the exact hash (taken from `context.password.hash`) and the shape of a hash, and that `silent`
+  prints nothing. The API suite went from 42 to 51 tests, in about 6 s. The accounts failure test
+  waits for step 6.
+- **Mutation check.** Six deliberate breaks (no cleaning at all, no `err` serializer in `buildApp`,
+  no `onAPIError: { throw: true }`, no `logger.log`, no cause-chain branch, a stack that keeps its
+  message) were each caught by at least one test.

@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import type { LightMyRequestResponse } from 'fastify';
+import type { FastifyServerOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, onTestFinished } from 'vitest';
 import { buildApp, type AppDependencies } from '../src/app.ts';
 import { createAuth, drizzleAuthAdapter } from '../src/auth.ts';
@@ -72,16 +72,21 @@ async function copyOfTemplate() {
 
 /**
  * The real app with Better Auth on a PGlite database of its own, so no test needs a Postgres
- * server. `env` sets environment variables; `overrides` replaces dependencies, such as `checkDatabase`.
+ * server. `env` sets environment variables; `overrides` replaces dependencies, such as `checkDatabase`;
+ * `fastifyOptions` is for what a test needs from Fastify, such as a pino stream to read the logs.
  */
-export async function buildTestApp(env: Record<string, string> = {}, overrides: Partial<AppDependencies> = {}) {
+export async function buildTestApp(
+  env: Record<string, string> = {},
+  overrides: Partial<AppDependencies> = {},
+  fastifyOptions: FastifyServerOptions = {},
+) {
   const config = testConfig({ AUTH_SIGNUP_ENABLED: 'true', ...env });
   const { client, db } = await copyOfTemplate();
   try {
     const auth = createAuth({ database: drizzleAuthAdapter(db), config });
     // As in server.ts, wait for Better Auth's start-up, so a bad option fails here.
     await auth.$context;
-    const app = buildApp({ checkDatabase: async () => {}, auth, config, ...overrides });
+    const app = buildApp({ checkDatabase: async () => {}, auth, config, ...overrides }, fastifyOptions);
     app.addHook('onClose', () => client.close());
     // A test that forgot to close its app would leak a whole database. Closing an app twice is
     // harmless. This is the global hook, so it is for sequential tests and not for beforeAll.
