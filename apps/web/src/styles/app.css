@@ -127,6 +127,28 @@
 .ex .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .ex .saved-note { color: var(--ok-text); font-weight: 600; }
 
+/* Categories. Each class sets --category from a theme token, so the swatches follow the theme and
+   later charts can use the same classes. The keys are neutral (a person can rename Housing); the
+   tokens are named after the suggested categories. The order is the palette's. */
+.ex .category-purple { --category: var(--cat-housing); }
+.ex .category-orange { --category: var(--cat-food); }
+.ex .category-green { --category: var(--cat-shopping); }
+.ex .category-amber { --category: var(--cat-transport); }
+.ex .category-pink { --category: var(--cat-health); }
+.ex .category-olive { --category: var(--cat-leisure); }
+.ex .category-slate { --category: var(--cat-other); }
+.ex .category-income { --category: var(--in); }
+.ex .category-swatch { background: var(--category); }
+.ex .category-group { display: flex; flex-direction: column; gap: 4px; }
+.ex .category-group-title { margin: 0; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; }
+.ex .category-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ex .category-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 64px; border-top: 1px solid var(--line); }
+.ex .category-row .swatch { width: 14px; height: 14px; }
+.ex .category-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ex .category-name { font-weight: 650; overflow-wrap: anywhere; }
+.ex .category-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.ex .category-empty p { margin: 0; }
+
 @media (max-width: 760px) {
   /* .settings-card would otherwise beat the phone rule for .card. */
   .ex .settings-card { padding: 18px; }

@@ -23,6 +23,7 @@ body { margin: 0; }
 /* Surfaces */
 .ex .page { max-width: 1440px; margin: 0 auto; padding: 32px var(--gutter) 64px; display: flex; flex-direction: column; gap: 24px; }
 .ex .card { background: var(--surface); border-radius: 16px; padding: 24px; min-width: 0; }
+.ex .swatch { display: block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
 /* Controls */
 .ex .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line-2); background: transparent; font-weight: 600; white-space: nowrap; }

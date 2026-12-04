@@ -1,4 +1,7 @@
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { categoriesQuery } from './categories.ts';
+import { CategorySettings } from './CategorySettings.tsx';
 import { DeleteUserSettings } from './DeleteUserSettings.tsx';
 import { ProfileSettings } from './ProfileSettings.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
@@ -9,17 +12,29 @@ import { ThemeSettings } from './ThemeSettings.tsx';
 export const SETTINGS_SECTIONS = [
   { id: 'profile', label: 'Profile' },
   { id: 'appearance', label: 'Appearance' },
+  { id: 'categories', label: 'Categories' },
   { id: 'security', label: 'Security' },
   { id: 'data', label: 'Your data' },
 ] as const;
 
-/** The Settings tab, at /settings. The user comes from `me`, so the page loads nothing of its own. */
+/**
+ * The Settings tab, at /settings. The user comes from `me`. The categories are the only data the page
+ * loads, and a failure shows inside their card, so the other sections keep working.
+ */
 export function SettingsPage() {
   const user = useCurrentUser();
+  const categories = useQuery(categoriesQuery);
   return (
     <SettingsView>
       <ProfileSettings user={user} />
       <ThemeSettings />
+      <CategorySettings
+        status={categories.data ? 'ready' : categories.error ? 'error' : 'loading'}
+        fetching={categories.isFetching}
+        locale={user.locale}
+        categories={categories.data?.categories}
+        onRetry={() => void categories.refetch()}
+      />
       <SecuritySettings email={user.email} />
       <DeleteUserSettings />
     </SettingsView>
