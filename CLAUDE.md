@@ -2,9 +2,10 @@
 
 exTracker is an open-source, multi-user personal expense tracker (AGPL-3.0-only). So far people
 can sign up, sign in and out (Better Auth, sessions in Postgres), keep a list of money accounts
-(name, institution, type, currency, opening balance), and change their profile, theme and password
-or delete their user in Settings. There are no records or budgets yet, so an account's balance is
-its opening balance. [README.md](README.md) covers running the
+(name, institution, type, currency, opening balance), keep categories and subcategories in Settings
+(new users start with a suggested set), and change their profile, theme and password or delete
+their user in Settings. There are no records or budgets yet, so an account's balance is its opening
+balance, and nothing uses categories yet. [README.md](README.md) covers running the
 stack, every environment variable and the migration steps. This file covers what you need to
 change the code.
 
@@ -74,6 +75,29 @@ docker compose up --build                             # full stack on http://loc
   Our own queries on `users` are in `apps/api/src/users.ts` (`updateUserSettings`, behind
   `PATCH /api/me` in `me-routes.ts`); Better Auth makes the rest. `/api/me` has no id in its path,
   so no request can name another user.
+- **Categories** are two levels in one table, `categories`: a category, and subcategories whose
+  `parent_id` points at it. Every query on it is in `apps/api/src/categories.ts`, owner-scoped like
+  the accounts. A subcategory never moves.
+  - A composite foreign key `(user_id, kind, parent_id)` keeps a subcategory with its parent's
+    owner and kind. The table would accept a third level: what keeps two is the insert-select in
+    `createCategory`, which only finds a top-level parent of the same user.
+  - Names are unique within a parent, ignoring case, through two partial unique indexes
+    (`categories_top_name_key`, `categories_sub_name_key`). Both map to `409 CATEGORY_NAME_TAKEN`.
+    "Other" can be under Food and under Shopping, so every screen that names a subcategory must show
+    its parent ("Food › Other"), never the name alone.
+  - A color is a key (`orange`, never a hex value) and only top-level expense categories have one
+    (`categories_color_rule_check`). `app.css` maps each key to a theme token with a class
+    (`category-orange` sets `--category`); income uses `--in`, and a subcategory takes its parent's
+    class. A color always has its name beside it. The `CHECK` lists for kinds and colors are
+    written out in the table file, with a test that keeps them equal to `CATEGORY_KINDS` and
+    `CATEGORY_COLORS`.
+  - The sign-up hook (`databaseHooks.user.create.after` in `createAuth`, given `onUserCreated`)
+    adds the suggested set after sign-up commits. It must catch its own errors: the user, the
+    password and the session are committed by then, and a throw would answer sign-up with an error
+    and no cookie. `POST /api/categories/defaults` adds the set for an empty list. Every test that
+    signs up starts with 24 categories; `signUpEmpty` in `categories.test.ts` clears them.
+  - Records will refer to categories with `ON DELETE NO ACTION`, not `RESTRICT`: PGlite (Postgres 18)
+    reports `23001` for `RESTRICT` where Postgres 17 reports `23503`.
 - **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
   (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
   A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
@@ -84,7 +108,7 @@ docker compose up --build                             # full stack on http://loc
     `bigint` as text, so without it the totals concatenate and the route answers 500 on a real
     server, while PGlite passes. `createTestDatabase(undefined, { parsers: { 20: … } })` gives
     PGlite the text behaviour; `accounts.test.ts` uses it.
-- **Better Auth is built by `createAuth({ database, config })`** in `apps/api/src/auth.ts`. The
+- **Better Auth is built by `createAuth({ database, config, onUserCreated })`** in `apps/api/src/auth.ts`. The
   server and the reset command use `createDatabaseAuth()` (Drizzle on Postgres). Both it and the
   tests get the adapter from `drizzleAuthAdapter()`, so they use the same options.
   Better Auth turns its own origin check off when it detects a test run; `createAuth` sets
@@ -97,7 +121,8 @@ docker compose up --build                             # full stack on http://loc
     device could erase a user. The hook refuses it unless the body has a password
     (`400 PASSWORD_REQUIRED`). A rate-limit rule allows 3 tries per 10 s, as `/change-password`
     has by default. Both run only when `NODE_ENV` is `production`, so tests cannot reach the `429`.
-    Deleting a user also deletes their money accounts, because `accounts.user_id` cascades.
+    Deleting a user also deletes their money accounts and categories, because `accounts.user_id` and
+    `categories.user_id` cascade.
 - **API tests run on PGlite**, Postgres compiled to WebAssembly, so they need no server.
   `await buildTestApp()` in `apps/api/test/support.ts` gives each test its own copy of a database
   that has every migration applied, and closes it with the app. Remember:
@@ -153,6 +178,7 @@ docker compose up --build                             # full stack on http://loc
   - Money accounts are the `accounts` table (`accounts-schema.ts`); Better Auth's sign-in methods
     are `auth_accounts`. In code and docs, "account" means a money account: say "user" or
     "sign-in" for the other. (The sign-up screens still say "Create an account".)
+  - Categories are the `categories` table (`categories-schema.ts`).
   - The account types in the table's `CHECK` are written out, not imported from `ACCOUNT_TYPES`,
     because drizzle-kit does not load `@extracker/shared` from source. A test keeps the two lists
     equal; change both.
@@ -160,7 +186,8 @@ docker compose up --build                             # full stack on http://loc
   `renderToStaticMarkup`, and functions that call the network take a `fetchImpl` argument.
   Keep fetching out of components (`health.ts` fetches, `HealthStatus.tsx` only renders) so
   both stay testable this way. Pages with hooks export a props-only view for the tests
-  (`LoginPage` and `LoginView`, `AccountsPage` and `AccountsView`), and `AuthGate` has no hooks so
+  (`LoginPage` and `LoginView`, `AccountsPage` and `AccountsView`, `CategorySettings` and
+  `CategorySettingsView`), and `AuthGate` has no hooks so
   tests can call it directly. `renderToStaticMarkup` writes `noValidate` and orders attributes its
   own way, so match patterns, not whole tags.
 - **Signed-in pages go inside the `RequireUser` route** in `apps/web/src/App.tsx`, and read the
@@ -175,7 +202,8 @@ docker compose up --build                             # full stack on http://loc
   `sendJson` (`api.ts`), which sets `content-type` only when there is a body, because Fastify
   refuses an empty body labelled JSON.
 - **The account form is a `<dialog>` drawer with its own address** (`/accounts/new`,
-  `/accounts/:id/edit`), so the Back button closes it. It calls `showModal()` only when the dialog
+  `/accounts/:id/edit`), so the Back button closes it. The category forms follow the same pattern, at
+  `/settings/categories/new`, `…/:id/new` and `…/:id/edit`. It calls `showModal()` only when the dialog
   is not already open and never `close()` in an effect's cleanup: `StrictMode` runs effects twice in
   development, and a `close()` would fire the close event and navigate away at once. After a save,
   await the list's invalidation before navigating to the new account, or the page does not find it

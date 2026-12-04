@@ -29,6 +29,13 @@
       "when": 1796374886154,
       "tag": "0003_thin_nighthawk",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796392165080,
+      "tag": "0004_past_obadiah_stane",
+      "breakpoints": true
     }
   ]
 }

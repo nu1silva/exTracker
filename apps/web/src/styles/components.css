@@ -23,6 +23,7 @@ body { margin: 0; }
 /* Surfaces */
 .ex .page { max-width: 1440px; margin: 0 auto; padding: 32px var(--gutter) 64px; display: flex; flex-direction: column; gap: 24px; }
 .ex .card { background: var(--surface); border-radius: 16px; padding: 24px; min-width: 0; }
+.ex .swatch { display: block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
 /* Controls */
 .ex .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line-2); background: transparent; font-weight: 600; white-space: nowrap; }
@@ -36,6 +37,9 @@ body { margin: 0; }
 .ex .field { display: block; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--field); }
 .ex .label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 550; color: var(--text-2); min-width: 0; }
 .ex .label .field { font-size: 14px; font-weight: 450; color: var(--text); }
+.ex .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line-2); background: transparent; font-weight: 550; }
+.ex .chip:hover { background: var(--raised); }
+.ex .chip[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); background: var(--raised); }
 .ex .row { display: grid; align-items: center; gap: 12px; width: calc(100% + 24px); margin: 0 -12px; padding: 0 12px; min-height: 52px; border: 0; border-radius: 10px; background: transparent; text-align: left; }
 .ex .row:hover { background: var(--raised); }
 .ex .row[aria-pressed="true"], .ex .row[aria-expanded="true"] { background: var(--raised); }

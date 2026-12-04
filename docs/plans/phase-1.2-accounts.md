@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** Built, not yet merged. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs), 6 (API), 7 (web), 8 (docs) and 9 (end-to-end check) are done; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** Built and merged (PR #16, 2026-12-04). Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs), 6 (API), 7 (web), 8 (docs) and 9 (end-to-end check) are done; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 

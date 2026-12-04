@@ -36,19 +36,21 @@ describe('SettingsView', () => {
     </SettingsView>,
   );
 
-  it('has the heading and a link to each of the four sections', () => {
+  it('has the heading and a link to each of the five sections, with Categories after Appearance', () => {
     expect(html).toContain('<h1 class="h1">Settings</h1>');
     expect(html).toContain('<title>Settings · exTracker</title>');
     expect(html).toMatch(/<nav class="settings-nav" aria-label="Settings sections">/);
-    for (const [id, label] of [['profile', 'Profile'], ['appearance', 'Appearance'], ['security', 'Security'], ['data', 'Your data']]) {
+    for (const [id, label] of [['profile', 'Profile'], ['appearance', 'Appearance'], ['categories', 'Categories'], ['security', 'Security'], ['data', 'Your data']]) {
       expect(html).toContain(`<a class="row" href="#${id}">${label}</a>`);
     }
-    expect(html.match(/<a class="row"/g)).toHaveLength(4);
+    expect(html.match(/<a class="row"/g)).toHaveLength(5);
+    expect(html.indexOf('href="#appearance"')).toBeLessThan(html.indexOf('href="#categories"'));
+    expect(html.indexOf('href="#categories"')).toBeLessThan(html.indexOf('href="#security"'));
     expect(html).toContain('<p>sections</p>');
   });
 
   it('leaves out what the app cannot do yet', () => {
-    for (const text of ['Categories', 'Currencies', 'Two-step', 'Export']) expect(html).not.toContain(text);
+    for (const text of ['Currencies', 'Two-step', 'Export']) expect(html).not.toContain(text);
   });
 
   it('uses classes and no inline style, which the Content-Security-Policy refuses', () => {
@@ -256,7 +258,7 @@ describe('DeleteUserSettingsView', () => {
     const html = render(<DeleteUserSettingsView {...props} />);
 
     expect(html).toContain('Delete your sign-in and data');
-    expect(html).toContain('Removes your sign-in and all your accounts. This cannot be undone.');
+    expect(html).toContain('Removes your sign-in and all your accounts and categories. This cannot be undone.');
     expect(html).toMatch(/<button[^>]*class="btn btn-danger"[^>]*>Delete sign-in and data<\/button>/);
     expect(html).not.toContain('Delete account');
     expect(html).not.toContain('<form');

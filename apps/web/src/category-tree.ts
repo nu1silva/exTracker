@@ -1,0 +1,71 @@
+import { CATEGORY_COLORS, type Category, type CategoryColor } from '@extracker/shared';
+
+export interface CategoryNode {
+  category: Category;
+  subcategories: Category[];
+}
+
+export interface CategoryTree {
+  expense: CategoryNode[];
+  income: CategoryNode[];
+}
+
+/**
+ * Builds the two-level tree from the API's flat list: expense categories, then income, each sorted
+ * by name in the user's locale (the API's own order is locale-free), with their sorted
+ * subcategories. A subcategory whose parent is not in the list has no place and is left out.
+ */
+export function categoryTree(categories: Category[], locale: string): CategoryTree {
+  const collator = new Intl.Collator(locale);
+  const byName = (a: Category, b: Category) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1);
+  const nodes = categories
+    .filter((category) => category.parentId === null)
+    .sort(byName)
+    .map((category) => ({
+      category,
+      subcategories: categories.filter((candidate) => candidate.parentId === category.id).sort(byName),
+    }));
+  return {
+    expense: nodes.filter((node) => node.category.kind === 'expense'),
+    income: nodes.filter((node) => node.category.kind === 'income'),
+  };
+}
+
+/**
+ * The color the add form preselects: the one that the fewest top-level expense categories use, the
+ * earliest in palette order on a tie. The palette is ordered so that neighbours are easy to tell
+ * apart, so handing colors out in order keeps them apart. Colors repeat after seven.
+ */
+export function suggestedColor(categories: Category[]): CategoryColor {
+  const uses = new Map<CategoryColor, number>(CATEGORY_COLORS.map((color) => [color, 0]));
+  for (const category of categories) {
+    if (category.parentId === null && category.kind === 'expense' && category.color) {
+      uses.set(category.color, (uses.get(category.color) ?? 0) + 1);
+    }
+  }
+  let best: CategoryColor = CATEGORY_COLORS[0];
+  for (const color of CATEGORY_COLORS) {
+    if ((uses.get(color) ?? 0) < (uses.get(best) ?? 0)) best = color;
+  }
+  return best;
+}
+
+/** What a color is called beside its swatch, so a color is never the only signal. */
+export const COLOR_LABELS: Record<CategoryColor, string> = {
+  purple: 'Purple',
+  orange: 'Orange',
+  green: 'Green',
+  amber: 'Amber',
+  pink: 'Pink',
+  olive: 'Olive',
+  slate: 'Slate',
+};
+
+/**
+ * The class that sets `--category` for a category, in app.css. Income is drawn in its own color and
+ * a subcategory in its parent's, so a top-level expense category is the only one with a color of its own.
+ */
+export function colorClass(category: Category, parent?: Category): string {
+  const top = parent ?? category;
+  return top.kind === 'income' || !top.color ? 'category-income' : `category-${top.color}`;
+}
