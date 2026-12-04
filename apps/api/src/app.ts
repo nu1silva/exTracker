@@ -2,11 +2,9 @@ import Fastify, { type FastifyServerOptions } from 'fastify';
 import {
   authOptionsResponseSchema,
   healthResponseSchema,
-  meResponseSchema,
   type ApiError,
   type AuthOptionsResponse,
   type HealthResponse,
-  type MeResponse,
 } from '@extracker/shared';
 import { accountRoutes } from './account-routes.ts';
 import type { Auth } from './auth.ts';
@@ -14,8 +12,9 @@ import { authRoutes } from './auth-routes.ts';
 import type { Config } from './config.ts';
 import type { DrizzleDb } from './db/client.ts';
 import { cleanError } from './log.ts';
-import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
-import { createRequireSession, signedInUser } from './session.ts';
+import { meRoutes } from './me-routes.ts';
+import { toResponseSchema } from './response-schema.ts';
+import { createRequireSession } from './session.ts';
 
 export interface AppDependencies {
   /** Resolves when the database is reachable; rejects otherwise. */
@@ -93,25 +92,8 @@ export function buildApp(dependencies: AppDependencies, options: FastifyServerOp
     async (): Promise<AuthOptionsResponse> => ({ signUpEnabled: config.AUTH_SIGNUP_ENABLED }),
   );
 
-  app.get(
-    '/api/me',
-    {
-      preHandler: app.requireSession,
-      schema: { response: { 200: toResponseSchema(meResponseSchema), 401: errorJsonSchema, 403: errorJsonSchema } },
-    },
-    async (request): Promise<MeResponse> => {
-      const user = signedInUser(request);
-      return {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        baseCurrency: user.baseCurrency,
-        locale: user.locale,
-      };
-    },
-  );
-
   app.register(authRoutes, { auth, appUrl: config.APP_URL });
+  app.register(meRoutes, { db });
   app.register(accountRoutes, { db });
 
   return app;

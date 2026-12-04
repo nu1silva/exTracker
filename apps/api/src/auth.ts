@@ -47,11 +47,16 @@ export function createAuth({ database, config }: CreateAuthOptions) {
       // "user" is a reserved word in Postgres.
       modelName: 'users',
       additionalFields: {
-        // input: false, so sign-up cannot set them. Every new user starts with the server's defaults.
+        // input: false, so sign-up cannot set them. Every new user starts with the server's defaults,
+        // and people change them with PATCH /api/me.
         baseCurrency: { type: 'string', required: true, input: false, defaultValue: config.DEFAULT_CURRENCY },
         locale: { type: 'string', required: true, input: false, defaultValue: config.DEFAULT_LOCALE },
       },
     },
+    // PATCH /api/me replaces Better Auth's update-user, which checks nothing about the name and
+    // would be a second way to change it. Switching the path off answers 404 and leaves
+    // auth.api.updateUser alone.
+    disabledPaths: ['/update-user'],
     session: { modelName: 'sessions' },
     // Better Auth's "account" is a sign-in method. The name "accounts" is kept for money accounts.
     account: { modelName: 'auth_accounts' },
