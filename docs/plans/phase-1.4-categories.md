@@ -1,6 +1,6 @@
 # Phase 1.4: Categories
 
-- **Status:** Proposed, not built. The three open questions were settled by the project owner on 2026-12-04
+- **Status:** Built on `feature/categories`, not merged yet. Steps 1 to 8 are done; see "Notes from building it". The three open questions were settled by the project owner on 2026-12-04
 - **Date:** 2026-12-04
 - **Branch:** `feature/categories`
 
@@ -533,3 +533,110 @@ steps 2 to 8 on port 5173.
 
 ## Notes from building it
 
+**Steps 1 and 2 (shared schemas, table).** Where the code differs from the plan:
+
+- **`text.ts` is used by three schemas, not two.** `userNameSchema` in `auth.ts` takes the NUL check
+  from it as well, next to the account and category names.
+- **Tests:** `categories.test.ts` in `shared` has 26, and `categories-table.test.ts` in the API has 25.
+- **The migration is `0004_past_obadiah_stane.sql`.** I read it against "Data model", then applied it
+  to a throwaway Postgres 17: `\d categories` shows the columns, the three `CHECK`s, the unique
+  constraint, both foreign keys, and the two name indexes with their `WHERE` clauses.
+
+**Step 3 (routes).** Where the code differs from the plan:
+
+- **The subcategory insert-select names all eight columns, in table order.** Drizzle's
+  `insert().select()` refuses any shorter list ("selected fields are not the same or are in a
+  different order"), and its select builder does not apply column defaults, so `id`, `created_at` and
+  `updated_at` are written as SQL expressions. The first version had five columns and every
+  subcategory insert answered `500`. The tests caught it.
+- **A path id that is not a UUID answers `404`**, like an id that does not exist.
+- **On Postgres 17 over node-postgres**, with a script: each of six parallel `POST`s of one top-level
+  name, and of one name under one parent, gave one `201` and five `409`s. Another user's category
+  answered `404` for `PATCH`, `DELETE` and a `POST` with its `parentId`, and a write without `Origin`
+  answered `403`. A `POST` with a marker name left no trace of it in the API log.
+
+**Step 4 (suggested categories at sign-up).** Where the code differs from the plan:
+
+- **`signUpEmpty` in `categories.test.ts`** signs up and clears the 24 rows, for the tests that need
+  an empty list. Every other test that signs up starts with 24.
+- **The hook's `catch` is tested for real.** With the `catch` replaced by a rethrow, the test with a
+  failing `onUserCreated` fails (sign-up answers `500`); with it restored, the test passes.
+- **On Postgres 17,** a sign-up gave 24 rows, and deleting the user removed them.
+- **`pnpm auth:check` passes**: the hook adds no column.
+- **Run time.** The API suite took 17.4 s for 186 tests on the commit this branch started from
+  (`91d3025`) and 23.2 s for 280 tests at the end, one run each on the same machine. The 94 new
+  tests are the table tests, the routes and the sign-up suite.
+
+**Steps 5 and 6 (Settings).** Where the code differs from the plan:
+
+- **`mutationFn` is wrapped.** TanStack passes a context object as the second argument, so
+  `mutationFn: createCategory` would have handed it to the function as `fetchImpl`. Typecheck caught
+  it.
+- **`SettingsPage` takes `drawer?: 'add' | 'add-subcategory' | 'edit'`.** An id in the address that
+  is not one of the user's categories, or that is a subcategory where a category is needed (`…/:id/new`),
+  redirects to `/settings`.
+- **The color chips are radio inputs inside labels**, and the checked one is drawn with
+  `.chip:has(input:checked)`.
+- **Web tests:** 64 new ones (334 before). `renderToStaticMarkup` puts `data-discover` on router
+  links and orders attributes its own way, so the tests match patterns, not whole tags.
+
+**Step 7 (docs).** The README opens with categories and has a "Categories" section, and its
+delete-user and migration text now mention them. CLAUDE.md gained the Categories rules, `createAuth`
+with `onUserCreated`, the cascade, the `CHECK` lists, the new views for web tests and the drawer
+pattern.
+
+**Step 8 (end-to-end check)**, run on 2026-12-04 in Chromium (Playwright 1.65.2, driving the Chromium
+build that was already cached). Docker ran as a Compose project of its own (`extracker-e214`, port
+18080, its own env file and volume), so the stopped `extracker` project and its volume were not
+touched. The dev run used a throwaway Postgres 17 on port 15433, `pnpm db:migrate`, the API from
+`apps/api` and Vite. Everything the run created was removed afterwards, including the images, the
+volume and the Postgres container.
+
+- **Docker: the 15 steps pass**, 85 of 85 checks, on a fresh database. The first runs had failures
+  that were all in my script: it filled the form while the add-subcategory drawer was still replacing
+  the edit one, expected "Expenses" where the page draws capitals, and in step 12 looked for a
+  subcategory that step 7 had deleted.
+- **One thing I did not chase.** In the script, Escape pressed right after Cancel on the
+  add-subcategory drawer, before focus had moved into the parent's drawer, did not close that
+  drawer. With the script waiting for focus in the name field first, Escape closed the drawer every
+  time, in all six places the script uses it. By hand, Escape on an edit drawer closed it, and on
+  an add-subcategory drawer it went back to the parent's. I judged that a key press within
+  milliseconds of a click was not worth chasing, but I did not find the cause, and the tests do not
+  cover it.
+- **Sign-up gives the suggested set on Postgres 17.** The first user's 24 rows were deleted to make
+  them a user from before this phase, and "Add suggested categories" brought back eight categories
+  with seven different swatch colors. The second user had eight categories on first opening Settings.
+- **Names.** "coffee" under Food again showed "Food already has a subcategory with that name." and put
+  focus on Name; "food" at the top level showed "You already have a category with that name."
+  "Other" under Food and Shopping and "Rent" under Food and Housing were all kept.
+- **Delete.** The question for Housing read "Delete Housing and its 3 subcategories? This cannot be
+  undone." and all four rows were gone afterwards.
+- **Back and Escape.** Back went from a subcategory's drawer to its parent's, then to Settings.
+  Opening `/settings/categories/<id>/edit` directly opened the drawer, and an unknown id, or a
+  subcategory as the place to add one, led to `/settings`.
+- **A session ended in another tab** sent the app to `/login?next=/settings/categories/<id>/edit`,
+  and signing in returned to the drawer. With the API stopped, the Categories card showed "Cannot
+  load your categories" with Retry while Profile, Appearance and Security still worked, and Retry
+  brought the list back.
+- **`psql`:** `\d categories` as in step 2; colors are keys such as `orange`; subcategories and
+  income have none; every top-level expense category has one. Deleting the second user left no
+  `categories` rows for them.
+- **Dark theme.** On the list, the empty state, the add drawer, the edit drawer with the delete
+  question open, and a subcategory's drawer, an automated check found no text under 4.5:1 (3:1 for
+  large text), and red appeared only on `btn-danger`. I also looked at screenshots of the list and the
+  add drawer in light, the delete question in dark, and the drawer at 375 px.
+- **375 px:** no horizontal scroll with Settings or the drawer, the drawer fills the width and the
+  color chips wrap onto three rows.
+- **No Content-Security-Policy violations** in the whole run, in both themes. Every console error
+  was a failed-request line for an answer the checks provoke (10 in the Docker run, 9 in the dev
+  run), and none was anything else.
+- **The API logs** (Docker and dev) held none of the category names, names, email addresses or
+  passwords typed, and did show the `/api/categories` requests. The dev API logged nothing at error
+  level.
+- **Development: 72 of 72 checks pass** on port 5173, which runs React's `StrictMode`, so the drawers
+  were checked with effects running twice. The script ran steps 2 to 9 and 11 to 13; the 13 checks
+  left out are the ones that need Docker (the migrate service, stopping `api`, `\d` and the
+  logs).
+- **Totals at the end:** `pnpm test` runs 99 tests in `shared`, 398 in `web` and 280 in `api` (73, 334
+  and 186 before the phase).
+- **The scripts were not committed.** They are in the session's scratchpad.
