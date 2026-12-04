@@ -1,0 +1,99 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  accountSchema,
+  accountsResponseSchema,
+  createAccountInputSchema,
+  updateAccountInputSchema,
+  type Account,
+  type AccountsResponse,
+} from '@extracker/shared';
+import { createAccount, deleteAccount, listAccounts, totalsByCurrency, updateAccount } from './accounts.ts';
+import type { DrizzleDb } from './db/client.ts';
+import { httpError, parseBody } from './http-error.ts';
+import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
+import { signedInUser } from './session.ts';
+
+export interface AccountRoutesOptions {
+  db: DrizzleDb;
+}
+
+const accountJsonSchema = toResponseSchema(accountSchema);
+const accountsJsonSchema = toResponseSchema(accountsResponseSchema);
+
+const notFound = () => httpError(404, 'NOT_FOUND', 'Account not found');
+
+// Postgres answers a malformed uuid with an error, and so a 500. It cannot be an account anyway.
+function accountId(params: { id: string }) {
+  const id = z.uuid().safeParse(params.id);
+  if (!id.success) throw notFound();
+  return id.data;
+}
+
+/**
+ * The accounts of the signed-in user. requireSession also checks the origin of every write.
+ * Another user's account, a missing one and a malformed id all answer 404 (D13).
+ */
+export async function accountRoutes(app: FastifyInstance, { db }: AccountRoutesOptions) {
+  const preHandler = app.requireSession;
+
+  app.get(
+    '/api/accounts',
+    { preHandler, schema: { response: { 200: accountsJsonSchema, 401: errorJsonSchema } } },
+    async (request): Promise<AccountsResponse> => {
+      const user = signedInUser(request);
+      const list = await listAccounts(db, user.id);
+      return { accounts: list, totals: totalsByCurrency(list, user.baseCurrency) };
+    },
+  );
+
+  app.post(
+    '/api/accounts',
+    {
+      preHandler,
+      schema: { response: { 201: accountJsonSchema, 400: errorJsonSchema, 401: errorJsonSchema, 403: errorJsonSchema, 409: errorJsonSchema } },
+    },
+    async (request, reply): Promise<Account> => {
+      const input = parseBody(createAccountInputSchema, request.body);
+      const account = await createAccount(db, signedInUser(request).id, input);
+      return reply.code(201).send(account);
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/accounts/:id',
+    {
+      preHandler,
+      schema: {
+        response: {
+          200: accountJsonSchema,
+          400: errorJsonSchema,
+          401: errorJsonSchema,
+          403: errorJsonSchema,
+          404: errorJsonSchema,
+          409: errorJsonSchema,
+        },
+      },
+    },
+    async (request): Promise<Account> => {
+      const id = accountId(request.params);
+      const input = parseBody(updateAccountInputSchema, request.body);
+      const account = await updateAccount(db, signedInUser(request).id, id, input);
+      if (!account) throw notFound();
+      return account;
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/accounts/:id',
+    {
+      preHandler,
+      schema: { response: { 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema } },
+    },
+    async (request, reply) => {
+      const deleted = await deleteAccount(db, signedInUser(request).id, accountId(request.params));
+      if (!deleted) throw notFound();
+      return reply.code(204).send();
+    },
+  );
+}

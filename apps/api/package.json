@@ -26,9 +26,11 @@
     "drizzle-orm": "catalog:",
     "fastify": "catalog:",
     "pg": "catalog:",
+    "pino-std-serializers": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "auth": "catalog:",

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, UnauthorizedError } from '../src/api.ts';
+import { sendJson } from '../src/api.ts';
+import { accountsQuery, createAccount, deleteAccount, fetchAccounts, updateAccount } from '../src/accounts.ts';
 import { fetchAuthOptions } from '../src/auth-options.ts';
 import { fetchMe } from '../src/me.ts';
 
@@ -47,5 +49,174 @@ describe('fetchAuthOptions', () => {
 
   it('refuses a body that does not match the shared schema', async () => {
     await expect(fetchAuthOptions(undefined, respond(200, { signUpEnabled: 'yes' }))).rejects.toThrow();
+  });
+});
+
+const account = {
+  id: '5f1d2c3b-4a59-4e6f-8d7c-0a1b2c3d4e5f',
+  name: 'ING Checking',
+  institution: 'ING',
+  type: 'checking',
+  currency: 'EUR',
+  openingBalanceMinor: 214000,
+  openingDate: '2026-11-01',
+  balanceMinor: 214000,
+};
+const apiError = (code: string, message = 'Something') => ({ code, message });
+
+/** A fetch that remembers what it was asked, and answers with a body or none. */
+function recording(status: number, body?: unknown) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    return body === undefined
+      ? new Response(null, { status })
+      : new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  return { calls, fetchImpl };
+}
+
+const headerOf = (init: RequestInit, name: string) => new Headers(init.headers).get(name);
+
+describe('fetchAccounts', () => {
+  it('parses the list and the totals', async () => {
+    const body = { accounts: [account], totals: [{ currency: 'EUR', balanceMinor: 214000 }] };
+    await expect(fetchAccounts(undefined, respond(200, body))).resolves.toEqual(body);
+  });
+
+  it('throws UnauthorizedError for a 401', async () => {
+    await expect(fetchAccounts(undefined, respond(401, apiError('UNAUTHORIZED')))).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+  });
+
+  it('refuses a body that does not match the shared schema', async () => {
+    await expect(fetchAccounts(undefined, respond(200, { accounts: [{ ...account, type: 'credit' }], totals: [] }))).rejects.toThrow();
+  });
+});
+
+describe('accountsQuery retry', () => {
+  const retry = accountsQuery.retry as (failureCount: number, error: Error) => boolean;
+
+  it('never retries a 401: it is an answer, and the session has ended', () => {
+    expect(retry(0, new UnauthorizedError())).toBe(false);
+  });
+
+  it('retries any other error once, so a page that cannot load shows Retry soon', () => {
+    expect(retry(0, new Error('down'))).toBe(true);
+    expect(retry(0, new ApiRequestError(500, { code: 'INTERNAL_SERVER_ERROR', message: 'x' }))).toBe(true);
+    expect(retry(1, new Error('down'))).toBe(false);
+  });
+});
+
+describe('createAccount', () => {
+  const input = {
+    name: 'ING Checking',
+    institution: 'ING',
+    type: 'checking',
+    currency: 'EUR',
+    openingBalanceMinor: 214000,
+    openingDate: '2026-11-01',
+  } as const;
+
+  it('sends a JSON POST to /api/accounts and parses the 201', async () => {
+    const { calls, fetchImpl } = recording(201, account);
+
+    await expect(createAccount(input, fetchImpl)).resolves.toEqual(account);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('/api/accounts');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBe('application/json');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(input);
+  });
+
+  it('comes back as an ApiRequestError with the API’s code', async () => {
+    const { fetchImpl } = recording(409, apiError('ACCOUNT_NAME_TAKEN', 'You already have an account with that name.'));
+
+    const error = await createAccount(input, fetchImpl).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect(error).toMatchObject({ status: 409, body: { code: 'ACCOUNT_NAME_TAKEN' } });
+  });
+
+  it('throws UnauthorizedError for a 401', async () => {
+    const { fetchImpl } = recording(401, apiError('UNAUTHORIZED'));
+
+    await expect(createAccount(input, fetchImpl)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it('refuses an answer that does not match the shared schema', async () => {
+    const { fetchImpl } = recording(201, { ...account, id: 'not-a-uuid' });
+
+    await expect(createAccount(input, fetchImpl)).rejects.toThrow();
+  });
+});
+
+describe('updateAccount', () => {
+  it('sends a JSON PATCH to the account’s path', async () => {
+    const { calls, fetchImpl } = recording(200, { ...account, name: 'Renamed' });
+
+    await expect(updateAccount(account.id, { name: 'Renamed' }, fetchImpl)).resolves.toMatchObject({ name: 'Renamed' });
+
+    expect(calls[0]?.url).toBe(`/api/accounts/${account.id}`);
+    expect(calls[0]?.init.method).toBe('PATCH');
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBe('application/json');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ name: 'Renamed' });
+  });
+
+  it('comes back as a 404 ApiRequestError for an account that is gone', async () => {
+    const { fetchImpl } = recording(404, apiError('NOT_FOUND'));
+
+    await expect(updateAccount(account.id, { name: 'x' }, fetchImpl)).rejects.toMatchObject({
+      status: 404,
+      body: { code: 'NOT_FOUND' },
+    });
+  });
+});
+
+describe('deleteAccount', () => {
+  it('sends a DELETE with no body and no content-type, and accepts the 204', async () => {
+    const { calls, fetchImpl } = recording(204);
+
+    await expect(deleteAccount(account.id, fetchImpl)).resolves.toBeUndefined();
+
+    expect(calls[0]?.url).toBe(`/api/accounts/${account.id}`);
+    expect(calls[0]?.init.method).toBe('DELETE');
+    expect(calls[0]?.init.body).toBeUndefined();
+    // The API refuses a body that is labelled JSON and empty.
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBeNull();
+  });
+
+  it('throws UnauthorizedError for a 401, and ApiRequestError for a 404', async () => {
+    await expect(deleteAccount(account.id, recording(401, apiError('UNAUTHORIZED')).fetchImpl)).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    await expect(deleteAccount(account.id, recording(404, apiError('NOT_FOUND')).fetchImpl)).rejects.toBeInstanceOf(
+      ApiRequestError,
+    );
+  });
+});
+
+describe('sendJson', () => {
+  it('sends the content-type only when there is a body', async () => {
+    const withBody = recording(200, { ok: true });
+    const withoutBody = recording(204);
+    const schema = { parse: (data: unknown) => data };
+
+    await sendJson('POST', '/x', { a: 1 }, schema, withBody.fetchImpl);
+    await sendJson('DELETE', '/x', undefined, undefined, withoutBody.fetchImpl);
+
+    expect(headerOf(withBody.calls[0]?.init ?? {}, 'content-type')).toBe('application/json');
+    expect(headerOf(withoutBody.calls[0]?.init ?? {}, 'content-type')).toBeNull();
+  });
+
+  it('keeps the cookie and Origin to the browser: same-origin, no credentials option to change', async () => {
+    const { calls, fetchImpl } = recording(204);
+
+    await sendJson('DELETE', '/x', undefined, undefined, fetchImpl);
+
+    expect(calls[0]?.init).not.toHaveProperty('credentials');
+    expect(calls[0]?.init).not.toHaveProperty('mode');
   });
 });

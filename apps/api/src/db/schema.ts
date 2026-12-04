@@ -3,3 +3,6 @@
 // Users, sessions and sign-in methods, owned by Better Auth. `pnpm auth:generate` rewrites
 // auth-schema.ts from the options in src/auth.ts, so never edit that file by hand.
 export * from './auth-schema.ts';
+
+// The money accounts of each user.
+export * from './accounts-schema.ts';

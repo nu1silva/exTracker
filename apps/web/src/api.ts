@@ -25,6 +25,15 @@ interface Schema<T> {
   parse(data: unknown): T;
 }
 
+/** A 401 means the session ended. Any other error status carries `{ code, message }`. */
+async function throwForStatus(response: Response): Promise<void> {
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) {
+    const body = apiErrorSchema.safeParse(await response.json().catch(() => undefined));
+    throw new ApiRequestError(response.status, body.success ? body.data : undefined);
+  }
+}
+
 /** GETs an API path and parses the body with a shared schema. A 401 throws UnauthorizedError. */
 export async function fetchJson<T>(
   path: string,
@@ -33,10 +42,44 @@ export async function fetchJson<T>(
   fetchImpl: typeof fetch = fetch,
 ): Promise<T> {
   const response = await fetchImpl(path, { headers: { accept: 'application/json' }, signal: signal ?? null });
-  if (response.status === 401) throw new UnauthorizedError();
-  if (!response.ok) {
-    const body = apiErrorSchema.safeParse(await response.json().catch(() => undefined));
-    throw new ApiRequestError(response.status, body.success ? body.data : undefined);
-  }
+  await throwForStatus(response);
   return schema.parse(await response.json());
+}
+
+/**
+ * Sends a POST, PATCH or DELETE and parses the answer with a shared schema, or with no schema
+ * when the answer has no body (a 204). `content-type` is sent only when there is a body: the API
+ * refuses an empty body labelled JSON. Same-origin writes carry `Origin` on their own, which is
+ * what the API's origin check reads. A 401 throws UnauthorizedError.
+ */
+export function sendJson<T>(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body: unknown,
+  schema: Schema<T>,
+  fetchImpl?: typeof fetch,
+): Promise<T>;
+export function sendJson(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body: unknown,
+  schema: undefined,
+  fetchImpl?: typeof fetch,
+): Promise<void>;
+export async function sendJson<T>(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body: unknown,
+  schema: Schema<T> | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<T | void> {
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetchImpl(path, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  await throwForStatus(response);
+  if (schema) return schema.parse(await response.json());
 }

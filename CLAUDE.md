@@ -1,9 +1,11 @@
 # CLAUDE.md
 
 exTracker is an open-source, multi-user personal expense tracker (AGPL-3.0-only). So far people
-can sign up, sign in and out (Better Auth, sessions in Postgres), and see an empty dashboard.
-There are no expense features yet. [README.md](README.md) covers running the stack, every
-environment variable and the migration steps. This file covers what you need to change the code.
+can sign up, sign in and out (Better Auth, sessions in Postgres), and keep a list of money
+accounts (name, institution, type, currency, opening balance). There are no records or budgets
+yet, so an account's balance is its opening balance. [README.md](README.md) covers running the
+stack, every environment variable and the migration steps. This file covers what you need to
+change the code.
 
 ## Commands
 
@@ -12,14 +14,14 @@ an older Node. Run `nvm use` first.
 
 ```sh
 pnpm install
-pnpm test                                             # Vitest, every package. No database needed
+pnpm test                                             # Vitest, every package. No database server needed
 pnpm typecheck                                        # tsc -b, every package
 pnpm build
 pnpm --filter @extracker/api test test/health.test.ts # one test file
 pnpm --filter @extracker/web test -t "rejects other"  # tests whose name matches
 pnpm dev:api                                          # needs Postgres 17, and DATABASE_URL, AUTH_SECRET, APP_URL in .env
 pnpm dev:web                                          # http://localhost:5173, proxies /api to the API
-pnpm db:generate                                      # after changing apps/api/src/db/schema.ts
+pnpm db:generate                                      # after changing a table in apps/api/src/db
 pnpm auth:generate                                    # after changing Better Auth's options; then db:generate
 pnpm auth:check                                       # after upgrading Better Auth
 pnpm user:reset-password <email>                      # set a user's password, end their sessions
@@ -39,9 +41,16 @@ docker compose up --build                             # full stack on http://loc
 
 - **One contract, in `packages/shared`.** Request and response shapes are Zod schemas in
   `packages/shared/src`, exported from `index.ts`. The API turns them into Fastify response
-  schemas with `z.toJSONSchema(schema, { target: 'draft-7' })`, dropping `$schema` (see
-  `apps/api/src/app.ts`). The web app parses responses with the same schema. Put new shapes
-  here, not in one app.
+  schemas with `toResponseSchema()` (`z.toJSONSchema` with `target: 'draft-7'`, dropping
+  `$schema`; `apps/api/src/response-schema.ts`). The web app parses responses with the same
+  schema. Put new shapes here, not in one app.
+  - Build response schemas from plain pieces. `z.toJSONSchema` throws on a transform, so a
+    response schema that reused a trimming input piece would stop `buildApp` (`accountSchema` has
+    `institution: z.string().nullable()`, not `institutionSchema`).
+  - Request bodies are the other way round: parse them in the handler with `parseBody(schema,
+    body)` (`http-error.ts`), not as Fastify JSON Schema. `z.toJSONSchema` drops refinements, so
+    Fastify would accept what the schema refuses. Use strict objects, so a body cannot set
+    `userId`, or `currency` on an edit.
 - **Shared loads from source in dev and tests.** `packages/shared` exports a custom
   `@extracker/source` condition that points at `src/index.ts`. The API's dev scripts
   (`node --conditions=@extracker/source`), both Vitest configs and Vite all use it, so nothing
@@ -54,13 +63,52 @@ docker compose up --build                             # full stack on http://loc
   - write relative imports with the `.ts` extension. The build rewrites them to `.js`.
 - **The API gets its outside services as arguments.** `buildApp(dependencies, options)` in
   `apps/api/src/app.ts` takes them (`checkDatabase`, `auth` and the `config` it needs), and
-  `server.ts` passes the real ones. Tests pass fakes and call `app.inject()`, which is why no
-  test needs Postgres. Follow this for new routes and services.
+  `server.ts` passes the real ones. Tests pass what the routes need (a PGlite database for Better
+  Auth, a stub `checkDatabase`) and call `app.inject()`, so no test needs a Postgres server.
+  Follow this for new routes and services. `db` is the Drizzle client, a `DrizzleDb`.
+- **A user's data is queried by its owner in the same statement.** Every query on `accounts` is in
+  `apps/api/src/accounts.ts`, with `user_id = $user` beside the other conditions, never a load
+  followed by an owner check. Someone else's row then looks like a missing one: `404`, not `403`.
+  Take the user from `signedInUser(request)`, never from the body. Do the same for new tables.
+- **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
+  (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
+  A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
+  not from `Intl`, which disagrees (HUF has none there, two in ISO). Never use floating point:
+  `apps/web/src/money.ts` builds a decimal string from the integer and gives that to `Intl`, and
+  `parseAmount` reads typed text back to an integer.
+  - An `sql` expression over a `bigint` column needs `.mapWith(Number)`: node-postgres returns
+    `bigint` as text, so without it the totals concatenate and the route answers 500 on a real
+    server, while PGlite passes. `createTestDatabase(undefined, { parsers: { 20: … } })` gives
+    PGlite the text behaviour; `accounts.test.ts` uses it.
 - **Better Auth is built by `createAuth({ database, config })`** in `apps/api/src/auth.ts`. The
-  server and the reset command use `createDatabaseAuth()` (Drizzle on Postgres). Tests use
-  `buildTestApp()` in `apps/api/test/support.ts`, which passes Better Auth's memory adapter.
+  server and the reset command use `createDatabaseAuth()` (Drizzle on Postgres). Both it and the
+  tests get the adapter from `drizzleAuthAdapter()`, so they use the same options.
   Better Auth turns its own origin check off when it detects a test run; `createAuth` sets
   `disableOriginCheck: false` so the tests check what production does. Keep it.
+- **API tests run on PGlite**, Postgres compiled to WebAssembly, so they need no server.
+  `await buildTestApp()` in `apps/api/test/support.ts` gives each test its own copy of a database
+  that has every migration applied, and closes it with the app. Remember:
+  - PGlite is Postgres 18 and production runs 17, so do not use SQL that is new in 18 (for
+    example `uuidv7()`). Migrations meet Postgres 17 only when you run them on a real server
+    (`docker compose up --build`, or `pnpm db:migrate`), so do that after adding one. Without
+    `--build`, Compose keeps the old `migrate` image, which does not have the new migration.
+  - PGlite has one connection. Inside `db.transaction()`, use only `tx`. A query on `db` waits for
+    the transaction to end, so it hangs in the tests (a test timeout after 5 s, then a hook timeout
+    after 10 s) and runs outside the transaction in production.
+  - The tests silence Better Auth's logger. Most database errors still print, but the ones Better
+    Auth catches itself, such as a failing insert of the user row, are hidden. Run
+    `TEST_LOG_LEVEL=error pnpm test` to see them.
+  - Text sorts by code point on PGlite and by `en_US.utf8` in production, so `ORDER BY` on text
+    differs. `lower()`, equality and `ILIKE` agree.
+  - PGlite runs one statement at a time, so a test cannot reproduce two requests racing in the
+    database. An error caught inside `db.transaction` makes the commit throw on PGlite, while
+    Postgres rolls back silently: rethrow inside transactions.
+  - Raw `db.execute` returns `int8` as a number on PGlite and as a string on node-postgres; typed
+    Drizzle selects agree. Read database errors from `cause.code` and `cause.constraint`, not with
+    `instanceof`: the class differs.
+  - Call `buildTestApp()` inside a test or `beforeEach`, never `beforeAll` or in concurrent tests
+    (`describe.concurrent`, `it.concurrent`): it closes its database with the global
+    `onTestFinished`. The suite also needs Vitest's default `isolate: true`.
 - **Protected routes use `{ preHandler: app.requireSession }`** (`apps/api/src/session.ts`), then
   `signedInUser(request)` for the user. It answers 401 without a session, passes on the cookie
   Better Auth sends when it extends a session, and refuses any write (not `GET`, `HEAD` or
@@ -68,12 +116,19 @@ docker compose up --build                             # full stack on http://loc
   must send `Origin` on writes.
 - **Errors are `{ code, message }`** (`apiErrorSchema` in shared), the shape Better Auth uses, so
   the web app reads every error one way. The error and not-found handlers in `app.ts` keep
-  Fastify's own errors in that shape too.
+  Fastify's own errors in that shape too. A route throws `httpError(status, code, message)`.
+- **Log errors as `{ err }`**, as in `request.log.error({ err })`. The logger's `err` serializer is
+  `cleanError` (`apps/api/src/log.ts`), which drops the SQL parameters and Postgres `detail` that
+  hold what people typed: names, amounts, and on sign-up the email and the password hash. Better
+  Auth's own logger goes through `writeAuthLog` for the same reason. An error logged as text or
+  under another key skips the serializer. Postgres's `message` is kept, so never let raw text reach
+  a typed column.
 - **Configuration.** The Zod schema in `apps/api/src/config.ts` parses every API environment
   variable. Nothing else in the API reads `process.env`. A new variable goes in four places:
   `config.ts`, `.env.example` (with a comment), `docker-compose.yml` and the table in README.md.
-- **Migrations.** Change `apps/api/src/db/schema.ts`, run `pnpm db:generate`, and commit the
-  new SQL file together with `drizzle/meta/`. Never edit a migration that has already been
+- **Migrations.** Change a table file in `apps/api/src/db/` (a new file must be exported from
+  `schema.ts`, which drizzle-kit reads), run `pnpm db:generate`, and commit the new SQL file
+  together with `drizzle/meta/`. Never edit a migration that has already been
   applied. In Compose, the one-shot `migrate` service applies them before `api` starts.
   - A change that drops one table and adds another needs two runs: drop and generate, then add
     and generate. In one run drizzle-kit asks whether the table was renamed; without a terminal
@@ -82,18 +137,40 @@ docker compose up --build                             # full stack on http://loc
     `src/db/auth-schema.ts`, which `pnpm auth:generate` writes from the options in
     `src/auth.ts` (read through `apps/api/auth.cli.ts`). Never edit it by hand. Both auth scripts
     build shared first, because the CLI ignores the `@extracker/source` condition.
-  - Money accounts will need the name `accounts`; Better Auth's sign-in methods are `auth_accounts`.
+  - Money accounts are the `accounts` table (`accounts-schema.ts`); Better Auth's sign-in methods
+    are `auth_accounts`. In code and docs, "account" means a money account: say "user" or
+    "sign-in" for the other. (The sign-up screens still say "Create an account".)
+  - The account types in the table's `CHECK` are written out, not imported from `ACCOUNT_TYPES`,
+    because drizzle-kit does not load `@extracker/shared` from source. A test keeps the two lists
+    equal; change both.
 - **Web tests run in Node, without jsdom.** Components are checked with
   `renderToStaticMarkup`, and functions that call the network take a `fetchImpl` argument.
   Keep fetching out of components (`health.ts` fetches, `HealthStatus.tsx` only renders) so
   both stay testable this way. Pages with hooks export a props-only view for the tests
-  (`LoginPage` and `LoginView`), and `AuthGate` has no hooks so tests can call it directly.
+  (`LoginPage` and `LoginView`, `AccountsPage` and `AccountsView`), and `AuthGate` has no hooks so
+  tests can call it directly. `renderToStaticMarkup` writes `noValidate` and orders attributes its
+  own way, so match patterns, not whole tags.
 - **Signed-in pages go inside the `RequireUser` route** in `apps/web/src/App.tsx`, and read the
   user with `useCurrentUser()`. `RequireUser` asks `GET /api/me`: a 401 sends people to
   `/login?next=<path>`, and any other failure shows a Retry screen without signing them out.
+- **A page that loads data does not handle 401 itself.** Only the `me` query sends people to sign
+  in, so `onSessionEnded` (`session-ended.ts`, wired in `main.tsx` to the `QueryCache` and the
+  `MutationCache`) invalidates `me` when any other request answers 401, and `RequireUser` takes it
+  from there. It ignores the `me` query's own 401: asking again would fail again, without end. Give
+  a query `retry` that skips a 401 (`accountsQuery`). The page shows its own loading line and, on a
+  failure, `LoadError` with Retry, inside the page, so the header and tabs stay. Writes use
+  `sendJson` (`api.ts`), which sets `content-type` only when there is a body, because Fastify
+  refuses an empty body labelled JSON.
+- **The account form is a `<dialog>` drawer with its own address** (`/accounts/new`,
+  `/accounts/:id/edit`), so the Back button closes it. It calls `showModal()` only when the dialog
+  is not already open and never `close()` in an effect's cleanup: `StrictMode` runs effects twice in
+  development, and a `close()` would fire the close event and navigate away at once. After a save,
+  await the list's invalidation before navigating to the new account, or the page does not find it
+  and redirects.
 - **The browser enforces a strict Content-Security-Policy** (`apps/web/nginx/security-headers.conf`):
   only same-origin scripts, styles and fonts, and no inline `<style>`, `style="…"` in HTML, or
-  `eval`. Put styles in `apps/web/src/styles/`. `src/zod-config.ts` must stay the first import of
+  `eval`. Put styles in `apps/web/src/styles/`. The designs draw some layouts with inline
+  styles: turn those into classes in `app.css`. `src/zod-config.ts` must stay the first import of
   `main.tsx`, or Zod's `new Function` check logs a CSP error.
 - **Every API route lives under `/api`.** nginx (Docker) and the Vite dev server pass `/api/*`
   through unchanged, so the browser's `/api/health` is the API's `GET /api/health`. Never strip
@@ -105,6 +182,10 @@ docker compose up --build                             # full stack on http://loc
 - Every dependency version is pinned once, in the `catalog` of `pnpm-workspace.yaml`. Each
   `package.json` refers to it with `"catalog:"`. Add new dependencies to the catalog with an
   exact version.
+- `@electric-sql/pglite` (tests only) is a dev dependency of the API. An override in
+  `pnpm-workspace.yaml` removes drizzle-orm's peer link to it; without the override, `pnpm deploy
+  --prod` would ship it in the API image. Never move it to the API's `dependencies`. A test in
+  `apps/api/test/test-database.test.ts` checks both.
 - Every `package.json` has `"private": true`, `"type": "module"` and
   `"license": "AGPL-3.0-only"`.
 - Docker images are built from the repository root (`docker build -f apps/api/Dockerfile .`).
@@ -113,7 +194,9 @@ docker compose up --build                             # full stack on http://loc
 - Never commit `.env`. `POSTGRES_PASSWORD` must be letters and digits only, because Compose
   puts it into `DATABASE_URL`.
 - Currency codes (ISO 4217) and locales (BCP 47) are validated by `currencyCodeSchema` and
-  `localeSchema` in `packages/shared/src/settings.ts`. Reuse them.
+  `localeSchema` in `packages/shared/src/settings.ts`. Reuse them. The currency table is
+  `packages/shared/src/currencies.ts`: add new codes when ISO adds them, never remove one, because
+  accounts may use it.
 - Comments and docs are short and in plain English, and say why rather than what.
 
 ## Designs

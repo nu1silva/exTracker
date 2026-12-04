@@ -1,7 +1,5 @@
 import Fastify, { type FastifyServerOptions } from 'fastify';
-import { z } from 'zod';
 import {
-  apiErrorSchema,
   authOptionsResponseSchema,
   healthResponseSchema,
   meResponseSchema,
@@ -10,15 +8,21 @@ import {
   type HealthResponse,
   type MeResponse,
 } from '@extracker/shared';
+import { accountRoutes } from './account-routes.ts';
 import type { Auth } from './auth.ts';
 import { authRoutes } from './auth-routes.ts';
 import type { Config } from './config.ts';
+import type { DrizzleDb } from './db/client.ts';
+import { cleanError } from './log.ts';
+import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
 import { createRequireSession, signedInUser } from './session.ts';
 
 export interface AppDependencies {
   /** Resolves when the database is reachable; rejects otherwise. */
   checkDatabase: () => Promise<void>;
   auth: Auth;
+  /** The Drizzle database for our own tables. Node-postgres in production, PGlite in the tests. */
+  db: DrizzleDb;
   config: Pick<Config, 'APP_URL' | 'AUTH_SIGNUP_ENABLED'>;
 }
 
@@ -29,18 +33,21 @@ declare module 'fastify' {
   }
 }
 
-// The shared Zod schemas also define how Fastify serializes each response.
-function toResponseSchema(schema: z.ZodType) {
-  const { $schema: _draft, ...jsonSchema } = z.toJSONSchema(schema, { target: 'draft-7' });
-  return jsonSchema;
-}
-
 const healthJsonSchema = toResponseSchema(healthResponseSchema);
-const errorJsonSchema = toResponseSchema(apiErrorSchema);
 
 export function buildApp(dependencies: AppDependencies, options: FastifyServerOptions = {}) {
-  const { auth, config } = dependencies;
-  const app = Fastify(options);
+  const { auth, config, db } = dependencies;
+  // Every `log.*({ err })` call goes through cleanError, so query values stay out of the logs.
+  // Fastify keeps its own `req` and `res` serializers next to this one.
+  const loggerOptions = options.logger === true ? {} : options.logger;
+  // Typed, so Fastify() takes its default (HTTP/1) overload and not the HTTP/2 one.
+  const serverOptions: FastifyServerOptions = {
+    ...options,
+    logger: loggerOptions
+      ? { ...loggerOptions, serializers: { ...loggerOptions.serializers, err: cleanError } }
+      : options.logger,
+  };
+  const app = Fastify(serverOptions);
 
   app.decorate('requireSession', createRequireSession(auth));
   app.decorateRequest('user', null);
@@ -105,6 +112,7 @@ export function buildApp(dependencies: AppDependencies, options: FastifyServerOp
   );
 
   app.register(authRoutes, { auth, appUrl: config.APP_URL });
+  app.register(accountRoutes, { db });
 
   return app;
 }

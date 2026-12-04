@@ -92,8 +92,26 @@ describe('AppShell', () => {
     expect(html).toContain('>SV</button>');
     expect(html).toContain('>Sign out</button>');
     expect(html).toContain('sam@example.com');
-    // The only tab so far, marked as the current page.
-    expect(html).toMatch(/<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><\/nav>/);
+    // Dashboard is the current page, and Accounts follows it.
+    expect(html).toMatch(
+      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><\/nav>/,
+    );
+  });
+
+  it('marks Accounts as the current page on the accounts address, and on an account', () => {
+    for (const path of ['/accounts', '/accounts/0b6e9f1c-3f3a-4f43-9d2c-6a1f6b2f9e10', '/accounts/new']) {
+      const html = renderToStaticMarkup(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={[path]}>
+            <AppShell user={user} onSignOut={() => {}} signingOut={false} signOutError={null}>
+              <p>page</p>
+            </AppShell>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      expect(html, path).toMatch(/<a aria-current="page"[^>]*href="\/accounts"[^>]*>Accounts<\/a>/);
+      expect(html, path).not.toMatch(/<a aria-current="page"[^>]*>Dashboard<\/a>/);
+    }
   });
 
   it.each([
@@ -110,5 +128,13 @@ describe('DashboardView', () => {
     const html = render(<DashboardView user={user} />);
     expect(html).toContain('Welcome, Sam de Vries');
     expect(html).toContain('System status');
+  });
+
+  it('has an Accounts card that waits for the accounts, with a link to the tab', () => {
+    const html = render(<DashboardView user={user} />);
+    expect(html).toContain('<h2 id="accounts-card-title" class="h2">Accounts</h2>');
+    expect(html).toContain('href="/accounts"');
+    // Server rendering does not run the query, so it is still loading here.
+    expect(html).toContain('Loading your accounts…');
   });
 });

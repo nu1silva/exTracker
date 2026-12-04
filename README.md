@@ -2,15 +2,17 @@
 
 An open-source personal expense tracker, built to be multi-user.
 
-So far you can create an account, sign in and out, and see an empty dashboard. There are no
-expense features yet. Screen designs for the planned app are in
+So far you can sign up, sign in and out, and keep a list of your money accounts (bank accounts,
+savings, wallets and cash, each with its own currency and an opening balance) on the Accounts tab
+and the dashboard. Totals are given for each currency. There are no records or budgets yet, so an
+account's balance is its opening balance. Screen designs for the planned app are in
 [docs/designs/v1](docs/designs/v1/README.md).
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `apps/api` | Fastify API, sign-in with Better Auth, Drizzle schema (`src/db/schema.ts`) and SQL migrations (`drizzle/`) |
+| `apps/api` | Fastify API, sign-in with Better Auth, Drizzle tables (`src/db/`) and SQL migrations (`drizzle/`) |
 | `apps/web` | React single-page app built with Vite, served by nginx in Docker |
 | `packages/shared` | Zod schemas and the TypeScript types inferred from them, used by both apps |
 | `docker-compose.yml` | `db`, `migrate`, `api` and `web` services |
@@ -31,7 +33,7 @@ docker compose up --build
 ```
 
 Open <http://localhost:8080>. It sends you to the sign-in page. Sign-up is closed until you open
-it, so create the first account as described below.
+it, so create the first user as described below.
 
 Startup order: `db` becomes healthy, `migrate` applies pending migrations and exits with
 code 0, then `api` starts, then `web`. nginx in `web` serves the app and proxies `/api/*` to
@@ -44,21 +46,21 @@ docker compose logs -f api
 docker compose down                      # stop; add -v to also delete the database volume
 ```
 
-## Accounts and sign-in
+## Users and sign-in
 
 Users sign in with an email and a password of 12 to 128 characters. Users and sessions are kept
 in the project's own Postgres. A session lasts 7 days and is extended while the app is in use.
 
-### Create the first account
+### Create the first user
 
-Sign-up is closed by default, so strangers cannot create accounts on a server they can reach.
+Sign-up is closed by default, so strangers cannot sign up on a server they can reach.
 
 1. In `.env`, set `AUTH_SIGNUP_ENABLED=true`, then run `docker compose up -d api`.
    (`docker compose restart` does not reread `.env`.)
 2. Open the app, choose **Create an account**, and sign up. You are signed in straight away.
 3. Set `AUTH_SIGNUP_ENABLED=false` again and run `docker compose up -d api`.
 
-Do the same whenever someone else needs an account.
+Do the same whenever someone else needs to sign up.
 
 ### Open the app at its configured address
 
@@ -106,8 +108,8 @@ comment. Never commit `.env`.
 | `LOG_LEVEL` | `info` | api | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
 | `APP_URL` | `http://localhost:${WEB_PORT}` in Compose. Required outside it | api | Public address of the web app, exactly as people type it in the browser. Scheme, host and port must all match, or every sign-in is refused. Use `http://localhost:5173` with `pnpm dev:web` |
 | `AUTH_SECRET` | none, required | api | Signs session cookies. At least 32 characters: `openssl rand -base64 32` |
-| `AUTH_SIGNUP_ENABLED` | `false` | api | `true` lets anyone who can open the app create an account |
-| `DEFAULT_CURRENCY` | `EUR` | api | Base currency of every new user (ISO 4217) |
+| `AUTH_SIGNUP_ENABLED` | `false` | api | `true` lets anyone who can open the app sign up |
+| `DEFAULT_CURRENCY` | `EUR` | api | Base currency of every new user. A current ISO 4217 code: one that ISO has withdrawn, such as `BGN` or `HRK`, stops the API from starting |
 | `DEFAULT_LOCALE` | `en-IE` | api | Locale of every new user (BCP 47) |
 | `WEB_PORT` | `8080` | web | Host port for the web app |
 | `API_UPSTREAM` | built by Compose | web | Where nginx sends `/api` requests |
@@ -122,11 +124,12 @@ pnpm typecheck    # TypeScript strict mode, every package
 pnpm build
 ```
 
-The tests need no database: the API tests run Better Auth on its in-memory adapter.
+The tests need no database server: the API tests run Postgres inside the test process, using
+[PGlite](https://pglite.dev) (Postgres compiled to WebAssembly) with the real migrations applied.
 
 ## Database migrations
 
-1. Change `apps/api/src/db/schema.ts`.
+1. Change a table in `apps/api/src/db/`. `schema.ts` exports every table file, and drizzle-kit reads it.
 2. Run `pnpm db:generate`. drizzle-kit writes a new SQL file to `apps/api/drizzle/`.
 3. Commit the SQL file with `apps/api/drizzle/meta/`. The `migrate` service applies it on the
    next `docker compose up`.
@@ -135,8 +138,9 @@ If a change both drops a table and adds one, make it in two runs (drop, generate
 generate). In one run drizzle-kit asks whether the table was renamed, and without a terminal that
 question fails while drizzle-kit still exits with code 0. Check that the new SQL file exists.
 
-The sign-in tables (`users`, `sessions`, `auth_accounts`, `verifications`) are generated from
-Better Auth's options in `apps/api/src/auth.ts`:
+Money accounts are the `accounts` table (`accounts-schema.ts`). The sign-in tables (`users`,
+`sessions`, `auth_accounts`, `verifications`) are generated from Better Auth's options in
+`apps/api/src/auth.ts`:
 
 ```sh
 pnpm auth:generate   # rewrites apps/api/src/db/auth-schema.ts; then run pnpm db:generate
@@ -146,7 +150,7 @@ pnpm auth:check      # after a Better Auth upgrade: fails if the tables are miss
 ## Develop without Docker
 
 Run Postgres 17 yourself. In `.env`, set `DATABASE_URL`, `AUTH_SECRET`,
-`APP_URL=http://localhost:5173`, and `AUTH_SIGNUP_ENABLED=true` if you need to create an account
+`APP_URL=http://localhost:5173`, and `AUTH_SIGNUP_ENABLED=true` if you need to sign up
 (optionally also `API_HOST=127.0.0.1`). Then:
 
 ```sh
