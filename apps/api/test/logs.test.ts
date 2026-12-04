@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiErrorSchema } from '@extracker/shared';
 import { cleanError } from '../src/log.ts';
-import { PASSWORD, buildTestApp, postJson } from './support.ts';
+import { PASSWORD, buildTestApp, captureOutput, postJson } from './support.ts';
 
 // Logs must not hold what people typed: names and amounts, and on sign-up the email and the
 // password hash. Each test also checks that the raw error does hold the value, so a test that
@@ -30,28 +30,6 @@ async function queryError(db: Built['db']): Promise<Error> {
     return error as Error;
   }
   throw new Error('expected the second insert to fail');
-}
-
-/** Every line pino wrote, and everything written to the console, as text. */
-function captureOutput() {
-  const lines: string[] = [];
-  const stream = {
-    write: (line: string) => {
-      lines.push(line);
-    },
-  };
-  const calls: unknown[][] = [];
-  for (const level of ['log', 'debug', 'info', 'warn', 'error'] as const) {
-    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
-      calls.push(args);
-    });
-  }
-  return {
-    // `level` is pino's, and independent of Better Auth's LOG_LEVEL.
-    fastifyOptions: { logger: { level: 'info', stream } },
-    pino: () => lines.join(''),
-    console: () => inspect(calls, { depth: null, maxStringLength: null }),
-  };
 }
 
 describe('cleanError', () => {

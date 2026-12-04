@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration) and 5 (logs) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs) and 6 (API) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -723,3 +723,52 @@ Where the code differs from the plan, or the plan was wrong:
 - **Mutation check.** Six deliberate breaks of the SQL (no cascade, a case-sensitive index, an
   unanchored currency pattern, `other` missing from the type list, no default balance, `integer`
   instead of `bigint`) were each caught by at least one test.
+
+**Step 6 (API)**. Where the code differs from the plan, and what the tests found:
+
+- **Files.** `accounts.ts` (queries), `account-routes.ts` (the plugin), `http-error.ts` (`httpError` and
+  `parseBody`) and `response-schema.ts`, which now holds `toResponseSchema` and `errorJsonSchema`, moved
+  out of `app.ts` because both files use them. `AppDependencies` has `db`; `server.ts` and
+  `buildTestApp` pass it.
+- **No `toAccountResponse`.** The queries select exactly the response's columns, so `user_id` cannot
+  reach a client, and `toAccount` only narrows `type` to the shared union (the `CHECK` keeps it
+  there). Fastify's serializer would also drop an unknown key.
+- **The list is sorted in JavaScript**, with `Intl.Collator('und')` and the id for ties, not with
+  `ORDER BY`. Of the plan's two options this one does not depend on the database's collation or on
+  whether a Postgres build has ICU (`COLLATE "und-x-icu"` does). A test puts `Émile` between `bravo`
+  and `Zed`, which sorts differently by code point.
+- **`balanceMinor` needs `.mapWith(Number)`, and PGlite cannot show it.** node-postgres returns
+  `bigint` as text, so without it the totals become string concatenation (`"0214000-9999…"`) and
+  `GET /api/accounts` answers 500 on a real server, while all 65 route tests passed on PGlite. Found
+  with a smoke test on Postgres 17. A test now runs the list on a PGlite whose parser for type 20
+  returns text, as node-postgres does (`createTestDatabase(folder, options)`), and fails without
+  `mapWith`. Typed columns (`bigint(…, { mode: 'number' })`) were never affected.
+- **A NUL character in a name or institution was a 500.** Postgres text cannot hold it, and Zod let it
+  through. `accountNameSchema` and `institutionSchema` (step 3) now refuse it with `Remove the null
+  character`, in the shared package, so the form can say so too. Other control characters are fine.
+- **Body parsing runs before `requireSession`**, because Fastify parses the body before the
+  pre-handler. A request that is not JSON gets `400` even when signed out. Not a problem, but a test
+  of `401` must send a valid body.
+- **A bodiless `DELETE` must not send `Content-Type: application/json`.** Fastify answers `400
+  FST_ERR_CTP_EMPTY_JSON_BODY` before the origin check. Step 7's `sendJson` sets the header only
+  when it has a body, and curl users should do the same. I kept Fastify's JSON parser: a hand-made
+  one that accepts an empty body would lose its protection against `__proto__` keys.
+- **Checked on Postgres 17 over node-postgres** with a script that drives the real stack
+  (`createDatabase`, Better Auth on Postgres, `buildApp`): 20 checks, all passing. That includes the
+  amounts and dates as numbers and `YYYY-MM-DD`, `409 ACCOUNT_NAME_TAKEN` from a real Postgres error,
+  six `POST`s of one name at once (one `201`, five `409`: the race PGlite cannot run), another user's
+  `PATCH` and `DELETE` answering `404`, and a failed insert answering `500` with the code and
+  constraint in the log and no name or amount. The script was not committed. The Docker run in step 9
+  still covers the stack as a whole.
+- **Tests:** `test/accounts.test.ts` (68 tests) and one more in `packages/shared`. They cover `401`
+  and `403` on every route, create, 19 refused inputs and two bad bodies, names (including two at once),
+  the list's ownership, order and totals, `PATCH` (`{}`, clearing the institution, `409`, an
+  account changing its own case), `DELETE`, other users' accounts answering exactly like missing
+  ones, malformed ids, `totalsByCurrency`, and the log test for a failed insert. `captureOutput`
+  moved to `support.ts` for it. "Deleting a user deletes their accounts" stays in
+  `accounts-table.test.ts`. The API suite is 139 tests and takes about 17 s (6 s before), because
+  every route test signs up, which hashes a password, and clones a database.
+- **Mutation check.** Ten deliberate breaks (list, update and delete without the owner filter; a name
+  conflict never detected; the id not validated; totals not ordered; the list not sorted; no
+  `requireSession` on `POST`; no body validation; no `mapWith`) were each caught by at least one
+  test.

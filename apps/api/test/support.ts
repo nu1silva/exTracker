@@ -1,9 +1,10 @@
 import { fileURLToPath } from 'node:url';
-import { PGlite } from '@electric-sql/pglite';
+import { inspect } from 'node:util';
+import { PGlite, type PGliteOptions } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { FastifyServerOptions, LightMyRequestResponse } from 'fastify';
-import { afterAll, beforeAll, onTestFinished } from 'vitest';
+import { afterAll, beforeAll, onTestFinished, vi } from 'vitest';
 import { buildApp, type AppDependencies } from '../src/app.ts';
 import { createAuth, drizzleAuthAdapter } from '../src/auth.ts';
 import { loadConfig, type Config } from '../src/config.ts';
@@ -31,10 +32,11 @@ function wrap(client: PGlite) {
 
 /**
  * PGlite (Postgres in WebAssembly, so no server) with every migration applied. Production runs
- * Postgres 17 and PGlite is 18, so keep to SQL that both accept.
+ * Postgres 17 and PGlite is 18, so keep to SQL that both accept. `options` is for a test that needs
+ * PGlite to behave like node-postgres, such as returning bigint as text.
  */
-export async function createTestDatabase(folder = migrationsFolder) {
-  const database = wrap(await PGlite.create());
+export async function createTestDatabase(folder = migrationsFolder, options: PGliteOptions = {}) {
+  const database = wrap(await PGlite.create(options));
   try {
     await migrate(database.db, { migrationsFolder: folder });
   } catch (error) {
@@ -86,7 +88,7 @@ export async function buildTestApp(
     const auth = createAuth({ database: drizzleAuthAdapter(db), config });
     // As in server.ts, wait for Better Auth's start-up, so a bad option fails here.
     await auth.$context;
-    const app = buildApp({ checkDatabase: async () => {}, auth, config, ...overrides }, fastifyOptions);
+    const app = buildApp({ checkDatabase: async () => {}, auth, config, db, ...overrides }, fastifyOptions);
     app.addHook('onClose', () => client.close());
     // A test that forgot to close its app would leak a whole database. Closing an app twice is
     // harmless. This is the global hook, so it is for sequential tests and not for beforeAll.
@@ -138,4 +140,26 @@ export async function signUp(app: App, email = 'sam@example.com', name = 'Sam de
 
 export function getMe(app: App, cookie?: string) {
   return app.inject({ method: 'GET', url: '/api/me', headers: cookie ? { cookie } : {} });
+}
+
+/** Every line pino wrote, and everything written to the console, as text. */
+export function captureOutput() {
+  const lines: string[] = [];
+  const stream = {
+    write: (line: string) => {
+      lines.push(line);
+    },
+  };
+  const calls: unknown[][] = [];
+  for (const level of ['log', 'debug', 'info', 'warn', 'error'] as const) {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      calls.push(args);
+    });
+  }
+  return {
+    // `level` is pino's, and independent of Better Auth's LOG_LEVEL.
+    fastifyOptions: { logger: { level: 'info', stream } },
+    pino: () => lines.join(''),
+    console: () => inspect(calls, { depth: null, maxStringLength: null }),
+  };
 }
