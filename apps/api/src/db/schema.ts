@@ -6,3 +6,6 @@ export * from './auth-schema.ts';
 
 // The money accounts of each user.
 export * from './accounts-schema.ts';
+
+// What the user calls the places their money goes: categories and their subcategories.
+export * from './categories-schema.ts';
