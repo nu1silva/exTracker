@@ -1,6 +1,6 @@
 # Phase 1.3: Settings
 
-- **Status:** Proposed, not built
+- **Status:** Built, not yet merged. Steps 1 to 8 are done; see "Notes from building it". The four open questions were settled by the project owner on 2026-12-04
 - **Date:** 2026-12-04
 - **Branch:** `feature/settings`
 
@@ -473,3 +473,88 @@ steps 2 to 7 on port 5173. Vite serves `/theme.js` from `public/`.
   - **Two-step sign-in** is Better Auth's two-factor plugin, with a migration.
 
 ## Notes from building it
+
+**Steps 1 to 3 (shared schemas, `PATCH /api/me`, delete user).** Where the code differs from the plan:
+
+- **`deleteUserInputSchema` is not strict.** The before-hook parses Better Auth's body with it, and
+  that body may also carry `callbackURL`, so a strict object would refuse a valid request. A test
+  checks that `{ callbackURL: '/' }` without a password is refused by the hook anyway.
+- **`PATCH /api/me` with no body answers `400 INVALID_INPUT`**, like any body that is not an object.
+- **The `PASSWORD_REQUIRED` test checks the hook.** With the `ctx.path` guard replaced by an
+  unconditional `return`, so the hook does nothing, that test fails and the other 13 in the file
+  pass. `pnpm auth:check` passes: turning on `deleteUser` adds no column.
+- **Tests:** `me.test.ts` (33) and `user-security.test.ts` (14) in the API, and the shared package now
+  has 73.
+
+**Step 4 (theme).** `applyTheme` takes a small structural type instead of `HTMLElement`, so the
+test needs no DOM. `pnpm build` leaves `<script src="/theme.js">` in `dist/index.html`, writes
+`dist/theme.js` (755 bytes) and prints no Vite warning.
+
+**Steps 5 and 6 (Settings tab).** Where the code differs from the plan:
+
+- **`settings-errors.ts` is from step 5**, not step 6: the Profile section needs it too.
+- **`password-form.ts` is new.** It holds the password form's checks, so they are a pure function
+  with tests, as `profile-form.ts` is for the profile.
+- **`SettingsView` takes the sections as children.** The page lists the section links itself
+  (`SETTINGS_SECTIONS`), which grew from two to four in step 6.
+- **Focus.** Opening the password form or the delete confirmation moves focus into it, and closing
+  it hands focus back to the button that opened it. Without that, a keyboard user is left at the
+  top of the page when the form unmounts.
+- **The delete button is disabled while its confirmation is open**, since pressing it again does
+  nothing.
+- **The sign-in notice has its own class**, `form-notice`, a neutral panel with a green left edge.
+  `form-error` is neutral too, because red is only for over the limit and for deleting.
+- **One existing test changed:** the `AppShell` test that expected exactly two tabs.
+
+**Step 7 (docs).** The README gained "Settings, passwords and deleting a user" and says that
+change-password and delete-user are limited per address, like sign-in. CLAUDE.md gained the
+`update-user` rule, the delete-user hook, `users.ts` and the theme script.
+
+**Step 8 (end-to-end check)**, run on 2026-12-04 in Chromium (Playwright 1.65.2, driving the Chromium
+153 build that was already cached, through `executablePath`). Docker ran as a Compose project of
+its own (`extracker-e2e13`, port 18080, its own env file and volume), so the stopped `extracker`
+project and its volume were not touched. Everything the run created was removed afterwards,
+including the images, the volume and the throwaway Postgres for the dev run.
+
+- **Docker: the 15 steps pass**, on a fresh database. The first run had failures that were all in
+  my script (it read text before the page had drawn it, expected `next=%2Fsettings` where the address
+  has `next=/settings`, and ran `docker compose up` without the compose file). The last run was
+  82 of 83: the one miss was the same kind of timing slip in the check that sign-up shows "Sign-up is
+  closed on this server", and a one-off run of that check passed.
+- **The rate limits work in production mode.** Four wrong current passwords within 10 s: three
+  "Your current password is wrong." and then "Too many attempts. Wait a minute, then try again."
+  Four wrong passwords on delete: the same. After the limit passed, the right password deleted the
+  user, and the sign-in page said "Your sign-in and data were deleted."
+- **The first frame is dark.** With the app's script held back for 3 s, the page had an empty
+  `#root`, no `ex-light` class and the `color-scheme` meta on `dark`. `/theme.js` is served as
+  `application/javascript`, `Cache-Control: no-cache` and `nosniff`.
+- **Dark theme.** On the dashboard, Accounts, the drawer, Settings with both forms open, the
+  account menu, the "Cannot reach exTracker" screen, sign-in and sign-up, an automated check found
+  no text under 4.5:1 (3:1 for large text), and red appeared only on `btn-danger`. I also looked at
+  the screenshots of Settings, the drawer and the account menu. The two fixed `rgb()` shadows need no
+  change: the drawer's backdrop dims the page, and the account menu has a visible border.
+- **No Content-Security-Policy violations** in the whole run, in both themes. The only console
+  errors were the expected `401`, `409`, `429` and `504` answers.
+- **The password change keeps this device signed in and ends the others.** The second browser was
+  sent to `/login?next=/settings` on its next request. The same happened after "Sign out other
+  devices", and after a sign-out in another tab, where saving the profile led to sign-in and back to
+  `/settings`.
+- **`curl`**, with the first user's cookie: `PATCH /api/me` with `Origin` changed the name, and
+  without it answered `403`; `POST /api/auth/update-user` answered `404`;
+  `POST /api/auth/delete-user` with `{}` answered `400 PASSWORD_REQUIRED`. That another user's
+  settings cannot be reached is covered by the API test, because the second user was already deleted
+  by then.
+- **`psql`:** the first user's row had the new name, `base_currency` and `locale` and a newer
+  `updated_at`, which also ran the update on Postgres 17. The deleted user had no rows in `users`,
+  `sessions`, `auth_accounts` or `accounts`.
+- **The API logs** held none of the names, email addresses or passwords typed, no password hash,
+  and did show the `/api/me` and `/api/auth` requests.
+- **375 px:** no horizontal scroll, and the section links sit above the cards.
+- **Development: 53 of 53 checks pass** on port 5173, with a Postgres 17 container,
+  `pnpm db:migrate`, `pnpm dev:api` and `pnpm dev:web`. They cover steps 2 to 7 and 13, with the dark
+  theme checks except the screen with the API down. The first run had two misses, both in my script:
+  Vite serves `/src/main.tsx` and not a hashed bundle, so my delay did not hold the app back, and a
+  visibility check did not wait for the page.
+- **Totals at the end:** `pnpm test` runs 73 tests in `shared`, 334 in `web` and 186 in `api`
+  (239 and 139 in `web` and `api` before the phase).
+- **The scripts were not committed.** They are in the session's scratchpad.
