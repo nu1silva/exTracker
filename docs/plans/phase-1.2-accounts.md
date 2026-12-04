@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs), 6 (API) and 7 (web) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration), 5 (logs), 6 (API), 7 (web) and 8 (docs) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -825,3 +825,27 @@ Where the code differs from the plan, or the plan was wrong:
   responses. I looked at the screenshots: they match the designs' layout, and errors are not red. The
   Vite server sends no Content-Security-Policy, so the policy itself is left to step 9 in Docker.
   The script was not committed.
+
+**Step 8 (Docs)**. Where the docs differ from the plan's list:
+
+- **README.md:** the opening lines describe the Accounts tab and the per-currency totals;
+  `DEFAULT_CURRENCY` says a withdrawn code such as `BGN` or `HRK` stops the API from starting
+  (`loadConfig()` throws at start-up, tested in `config.test.ts`); and "account" now means only a
+  money account: the section is "Users and sign-in", and the text says "sign up" or "user". The bold
+  **Create an account** stays, because it is the label of the link on the sign-in page.
+- **`schema.ts` is no longer the file to change.** It only exports `auth-schema.ts` and
+  `accounts-schema.ts`, so the README's migration steps and CLAUDE.md's `Migrations` and `Commands`
+  lines now say "change a table file in `apps/api/src/db/`", and that a new file must be exported
+  from `schema.ts`, which drizzle-kit reads.
+- **CLAUDE.md:** `db` in `AppDependencies` and the owner-in-the-same-statement rule; money as `bigint`
+  minor units (the `Minor` names, the currency table, `.mapWith(Number)`, formatting from a decimal
+  string); request bodies parsed in the handler and response schemas without transforms; `{ err }`
+  and `cleanError`; `onSessionEnded` and the page's own loading and Retry states, with `sendJson`;
+  the drawer's `showModal()` and `StrictMode` rule; inline styles in the designs become classes.
+- **The line "Money accounts will need the name `accounts`" is replaced, not only removed.** It now
+  says `accounts` is the money table and `auth_accounts` the sign-in one, with the rule for the word
+  "account", and that the `CHECK`'s type list is written out and a test keeps it equal to
+  `ACCOUNT_TYPES`.
+- **Left alone:** the sign-up screens still say "Create an account", and Better Auth's message
+  "An account with this email already exists" is in `auth-errors.ts`. The plan asked only for the
+  README wording, so changing what people read on screen is a separate decision.
