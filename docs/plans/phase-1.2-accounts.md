@@ -1,6 +1,6 @@
 # Phase 1.2: Accounts
 
-- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas) and 5 (logs) are built, step 4 (table and migration) is not yet; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
+- **Status:** In progress. Steps 1 (tests on PGlite), 2 (currency table), 3 (account schemas), 4 (table and migration) and 5 (logs) are built; see "Notes from building it". Revised after review: archiving postponed, one owner per account confirmed
 - **Date:** 2026-11-27
 - **Branch:** `feature/accounts`
 
@@ -693,3 +693,33 @@ Where the code differs from the plan, or the plan was wrong:
 - **Mutation check.** Six deliberate breaks (no cleaning at all, no `err` serializer in `buildApp`,
   no `onAPIError: { throw: true }`, no `logger.log`, no cause-chain branch, a stack that keeps its
   message) were each caught by at least one test.
+
+**Step 4 (table and migration)**, built after step 5. Where the code differs from the plan:
+
+- **Migration `0003_thin_nighthawk.sql`** has what the plan asked for: the ten columns, both `CHECK`s
+  (`accounts_type_check`, `accounts_currency_check`), the foreign key with `ON DELETE cascade`, and
+  the unique index `accounts_user_name_key` on `("user_id",lower("name"))`. drizzle-kit asked no
+  questions. `id` defaults to `pg_catalog.gen_random_uuid()`, as the auth tables do.
+- **`updated_at` also has `$onUpdate(() => new Date())`**, which the plan did not have: it left
+  `updated_at` to the update query. With it, an update through Drizzle sets the column even if a
+  route forgets. It changes no SQL, and the update query in step 6 can still set it too.
+- **The type list in the `CHECK` is written out in `accounts-schema.ts`**, not built from
+  `ACCOUNT_TYPES`. drizzle-kit does not load `@extracker/shared` from source, so importing it there
+  would need shared built before every `pnpm db:generate`. A test inserts each value of
+  `ACCOUNT_TYPES`, so the two lists cannot drift.
+- **Checked on Postgres 17.12**, in an isolated Compose project (own project name, volume and env
+  file, so the stopped `extracker` project and its volume were not touched): the `migrate` service
+  exited 0 with four migrations recorded, and `\d accounts` shows the columns, both `CHECK`s, the
+  unique index and the foreign key. The same rules the tests check also hold there, run in a
+  transaction that was rolled back: both `CHECK`s refuse bad values (`credit`, `eur`, `EURO` and
+  `EUR` plus a newline), a name that differs only in case is refused for the same user and accepted
+  for another, the largest amount and `2024-02-29` are stored exactly, and deleting a user deletes
+  their accounts. Postgres 17's `DETAIL` for these errors repeats the row and the key values, which
+  is why `cleanError` drops `detail`.
+- **Tests:** `test/accounts-table.test.ts` (20 tests) runs against the real migration on PGlite:
+  the defaults, exact amounts and dates, every account type, the type and currency `CHECK`s,
+  names per user and ignoring case, the foreign key and the cascade, and `updated_at`. The API suite
+  is now 71 tests. The routes' own tests (step 6) still cover the cascade through a signed-in user.
+- **Mutation check.** Six deliberate breaks of the SQL (no cascade, a case-sensitive index, an
+  unanchored currency pattern, `other` missing from the type list, no default balance, `integer`
+  instead of `bigint`) were each caught by at least one test.
