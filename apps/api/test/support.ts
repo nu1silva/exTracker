@@ -7,6 +7,7 @@ import type { FastifyServerOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, onTestFinished, vi } from 'vitest';
 import { buildApp, type AppDependencies } from '../src/app.ts';
 import { createAuth, drizzleAuthAdapter } from '../src/auth.ts';
+import { addDefaultCategories } from '../src/categories.ts';
 import { loadConfig, type Config } from '../src/config.ts';
 import * as schema from '../src/db/schema.ts';
 
@@ -85,7 +86,12 @@ export async function buildTestApp(
   const config = testConfig({ AUTH_SIGNUP_ENABLED: 'true', ...env });
   const { client, db } = await copyOfTemplate();
   try {
-    const auth = createAuth({ database: drizzleAuthAdapter(db), config });
+    const auth = createAuth({
+      database: drizzleAuthAdapter(db),
+      config,
+      // As in production: every new user starts with the suggested categories.
+      onUserCreated: (userId) => addDefaultCategories(db, userId),
+    });
     // As in server.ts, wait for Better Auth's start-up, so a bad option fails here.
     await auth.$context;
     const app = buildApp({ checkDatabase: async () => {}, auth, config, db, ...overrides }, fastifyOptions);

@@ -15,4 +15,6 @@ const config = loadConfig({
 export const auth = createAuth({
   database: drizzleAdapter({}, { provider: 'pg', schema }),
   config,
+  // The CLI never creates a user.
+  onUserCreated: async () => {},
 });

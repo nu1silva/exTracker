@@ -8,7 +8,17 @@ import {
   type Category,
 } from '@extracker/shared';
 import { categories, users } from '../src/db/schema.ts';
-import { APP_URL, buildTestApp, captureOutput, signUp } from './support.ts';
+import {
+  APP_URL,
+  PASSWORD,
+  buildTestApp,
+  captureOutput,
+  cookiesFrom,
+  getMe,
+  postJson,
+  sessionCookieLine,
+  signUp,
+} from './support.ts';
 
 type Built = Awaited<ReturnType<typeof buildTestApp>>;
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -564,5 +574,89 @@ describe('logs', () => {
     // ...and without what people typed.
     expect(output.pino()).not.toContain('secret-name-9f3a');
     expect(output.console()).not.toContain('secret-name-9f3a');
+  });
+});
+
+describe('the suggested categories at sign-up', () => {
+  const suggested = Object.fromEntries(
+    DEFAULT_CATEGORIES.map((category) => [
+      category.name,
+      { kind: category.kind, color: category.color, subcategories: [...category.subcategories].sort() },
+    ]),
+  );
+
+  it('give a new user the whole set, so the hook ran after sign-up committed', async () => {
+    const { app } = await buildTestApp();
+    const cookie = await signUp(app);
+
+    const rows = await list(app, cookie);
+
+    expect(rows).toHaveLength(24);
+    expect(tree(rows)).toEqual(suggested);
+    // Each subcategory points at a top-level category of the set.
+    const tops = new Set(rows.filter((row) => row.parentId === null).map((row) => row.id));
+    expect(rows.filter((row) => row.parentId !== null).every((row) => tops.has(row.parentId ?? ''))).toBe(true);
+  });
+
+  it('give each user a set of their own', async () => {
+    const { app, db } = await buildTestApp();
+    const sam = await signUp(app);
+    const alex = await signUp(app, 'alex@example.com', 'Alex');
+
+    const [samRows, alexRows] = [await list(app, sam), await list(app, alex)];
+
+    expect(samRows).toHaveLength(24);
+    expect(alexRows).toHaveLength(24);
+    expect(new Set([...samRows, ...alexRows].map((row) => row.id)).size).toBe(48);
+    expect(await db.select().from(categories)).toHaveLength(48);
+  });
+
+  it('are not added again by the defaults route, which refuses with 409', async () => {
+    const { app } = await buildTestApp();
+    const cookie = await signUp(app);
+
+    const response = await call(app, 'POST', '/api/categories/defaults', cookie);
+
+    expect(response.statusCode).toBe(409);
+    expect(await list(app, cookie)).toHaveLength(24);
+  });
+
+  it('may be deleted by the user, and nothing adds them back on its own', async () => {
+    const { app } = await buildTestApp();
+    const cookie = await signUp(app);
+    for (const row of (await list(app, cookie)).filter((row) => row.parentId === null)) {
+      await call(app, 'DELETE', `/api/categories/${row.id}`, cookie);
+    }
+
+    expect(await list(app, cookie)).toEqual([]);
+    // Signing in again does not bring them back, and the button can add them.
+    const again = await call(app, 'POST', '/api/categories/defaults', cookie);
+    expect(again.statusCode).toBe(201);
+    expect(categoriesResponseSchema.parse(again.json()).categories).toHaveLength(24);
+  });
+
+  it('fail quietly: sign-up still answers 200 with a session, the list is empty, and the log has the code only', async () => {
+    const output = captureOutput();
+    const { app, db } = await buildTestApp({ LOG_LEVEL: 'error' }, {}, output.fastifyOptions);
+    // Refuses every new row, and not the rows that are there, as Postgres allows for NOT VALID.
+    await db.execute(sql`alter table categories add constraint reject_every_row check (false) not valid`);
+
+    const response = await postJson(app, '/api/auth/sign-up/email', {
+      name: 'Secret Name',
+      email: 'secret-sam@example.com',
+      password: PASSWORD,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(sessionCookieLine(response)).toBeDefined();
+    const cookie = cookiesFrom(response);
+    expect((await getMe(app, cookie)).statusCode).toBe(200);
+    expect(await list(app, cookie)).toEqual([]);
+    expect(output.console()).toContain('Could not add the suggested categories');
+    expect(output.console()).toContain('23514');
+    for (const typed of ['secret-sam@example.com', 'Secret Name', 'Groceries', 'Housing']) {
+      expect(output.console()).not.toContain(typed);
+      expect(output.pino()).not.toContain(typed);
+    }
   });
 });
