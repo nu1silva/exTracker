@@ -1,6 +1,7 @@
-import { betterAuth, type BetterAuthOptions } from 'better-auth';
+import { APIError, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@extracker/shared';
+import { createAuthMiddleware } from 'better-auth/api';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, deleteUserInputSchema } from '@extracker/shared';
 import type { Config } from './config.ts';
 import type { Database, DrizzleDb } from './db/client.ts';
 import * as schema from './db/schema.ts';
@@ -47,10 +48,33 @@ export function createAuth({ database, config }: CreateAuthOptions) {
       // "user" is a reserved word in Postgres.
       modelName: 'users',
       additionalFields: {
-        // input: false, so sign-up cannot set them. Every new user starts with the server's defaults.
+        // input: false, so sign-up cannot set them. Every new user starts with the server's defaults,
+        // and people change them with PATCH /api/me.
         baseCurrency: { type: 'string', required: true, input: false, defaultValue: config.DEFAULT_CURRENCY },
         locale: { type: 'string', required: true, input: false, defaultValue: config.DEFAULT_LOCALE },
       },
+      // Deletes the sessions, the sign-in methods and the user in one transaction. The money
+      // accounts go with them: accounts.user_id cascades (migration 0003).
+      deleteUser: { enabled: true },
+    },
+    // PATCH /api/me replaces Better Auth's update-user, which checks nothing about the name and
+    // would be a second way to change it. Switching the path off answers 404 and leaves
+    // auth.api.updateUser alone.
+    disabledPaths: ['/update-user'],
+    // Better Auth allows 3 password tries per 10 s on /change-password and 100 on /delete-user.
+    // Rate limits only run when NODE_ENV is production, so the tests cannot reach the 429.
+    rateLimit: { customRules: { '/delete-user': { window: 10, max: 3 } } },
+    hooks: {
+      // Runs before every Better Auth endpoint, including the getSession behind every request, so
+      // it does nothing unless the path is /delete-user. Without it, a session less than a day old
+      // (freshAge) deletes the user with no password, and anyone at an unlocked device could erase
+      // everything. If an upgrade changes ctx.path or ctx.body, the PASSWORD_REQUIRED test fails.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/delete-user') return;
+        if (!deleteUserInputSchema.safeParse(ctx.body).success) {
+          throw APIError.from('BAD_REQUEST', { code: 'PASSWORD_REQUIRED', message: 'Enter your password.' });
+        }
+      }),
     },
     session: { modelName: 'sessions' },
     // Better Auth's "account" is a sign-in method. The name "accounts" is kept for money accounts.

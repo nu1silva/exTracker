@@ -92,10 +92,24 @@ describe('AppShell', () => {
     expect(html).toContain('>SV</button>');
     expect(html).toContain('>Sign out</button>');
     expect(html).toContain('sam@example.com');
-    // Dashboard is the current page, and Accounts follows it.
+    // Dashboard is the current page, then Accounts, then Settings.
     expect(html).toMatch(
-      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><\/nav>/,
+      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><a [^>]*href="\/settings"[^>]*>Settings<\/a><\/nav>/,
     );
+  });
+
+  it('marks Settings as the current page on the settings address', () => {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <AppShell user={user} onSignOut={() => {}} signingOut={false} signOutError={null}>
+            <p>page</p>
+          </AppShell>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(html).toMatch(/<a aria-current="page"[^>]*href="\/settings"[^>]*>Settings<\/a>/);
+    expect(html).not.toMatch(/<a aria-current="page"[^>]*>Dashboard<\/a>/);
   });
 
   it('marks Accounts as the current page on the accounts address, and on an account', () => {

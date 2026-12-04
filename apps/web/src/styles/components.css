@@ -40,6 +40,12 @@ body { margin: 0; }
 .ex .row:hover { background: var(--raised); }
 .ex .row[aria-pressed="true"], .ex .row[aria-expanded="true"] { background: var(--raised); }
 
+/* Segmented control, as in docs/designs/v1/components.css */
+.ex .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raised); }
+.ex .seg button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-weight: 600; }
+.ex .seg button:hover { color: var(--text); }
+.ex .seg button[aria-pressed="true"] { background: var(--text); color: var(--ground); }
+
 /* Navigation */
 .ex .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; max-width: 1440px; margin: 0 auto; padding: 0 var(--gutter); }
 .ex .tabs { display: flex; gap: 2px; flex: 1 1 520px; min-width: 0; overflow-x: auto; }

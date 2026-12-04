@@ -3,8 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- Light only until Settings can switch themes. Styles live in src/styles: the CSP refuses inline ones. -->
+    <!-- Styles live in src/styles: the CSP refuses inline ones. -->
     <meta name="color-scheme" content="light" />
+    <!-- Applies this device's saved theme before the first paint. Not a module: it must block. -->
+    <script src="/theme.js"></script>
     <title>exTracker</title>
   </head>
   <body>
