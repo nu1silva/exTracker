@@ -3,6 +3,7 @@ import { AccountsPage } from './AccountsPage.tsx';
 import { DashboardPage } from './DashboardPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { RequireUser } from './RequireUser.tsx';
+import { SettingsPage } from './SettingsPage.tsx';
 import { SignupPage } from './SignupPage.tsx';
 
 export function App() {
@@ -17,6 +18,7 @@ export function App() {
         <Route path="accounts/new" element={<AccountsPage drawer="add" />} />
         <Route path="accounts/:id" element={<AccountsPage />} />
         <Route path="accounts/:id/edit" element={<AccountsPage drawer="edit" />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
       {/* No other pages yet. Signed-out people then go on to sign in. */}
       <Route path="*" element={<Navigate to="/" replace />} />

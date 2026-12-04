@@ -3,7 +3,7 @@ import { ApiRequestError, UnauthorizedError } from '../src/api.ts';
 import { sendJson } from '../src/api.ts';
 import { accountsQuery, createAccount, deleteAccount, fetchAccounts, updateAccount } from '../src/accounts.ts';
 import { fetchAuthOptions } from '../src/auth-options.ts';
-import { fetchMe } from '../src/me.ts';
+import { fetchMe, updateMe } from '../src/me.ts';
 
 const respond = (status: number, body: unknown) => async () =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -37,6 +37,44 @@ describe('fetchMe', () => {
 
   it('refuses a body that does not match the shared schema', async () => {
     await expect(fetchMe(undefined, respond(200, { ...me, baseCurrency: 'XYZ' }))).rejects.toThrow();
+  });
+});
+
+describe('updateMe', () => {
+  it('sends a JSON PATCH to /api/me and parses the whole user', async () => {
+    const changed = { ...me, name: 'Samantha', baseCurrency: 'USD' };
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify(changed), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+
+    await expect(updateMe({ name: 'Samantha', baseCurrency: 'USD' }, fetchImpl)).resolves.toEqual(changed);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('/api/me');
+    expect(calls[0]?.init.method).toBe('PATCH');
+    expect(new Headers(calls[0]?.init.headers).get('content-type')).toBe('application/json');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ name: 'Samantha', baseCurrency: 'USD' });
+  });
+
+  it('throws UnauthorizedError for a 401, so the session-ended handler sends people to sign in', async () => {
+    await expect(updateMe({ name: 'x' }, respond(401, { code: 'UNAUTHORIZED', message: 'Sign in.' }))).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+  });
+
+  it('comes back as an ApiRequestError with the API’s code for a 400', async () => {
+    const error = await updateMe({ name: 'x' }, respond(400, { code: 'INVALID_INPUT', message: 'name: Enter your name' })).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect(error).toMatchObject({ status: 400, body: { code: 'INVALID_INPUT' } });
+  });
+
+  it('refuses an answer that does not match the shared schema', async () => {
+    await expect(updateMe({ name: 'x' }, respond(200, { ...me, locale: 'not a locale' }))).rejects.toThrow();
   });
 });
 

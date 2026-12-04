@@ -108,3 +108,21 @@
   .ex .account-detail { padding: 18px; }
   .ex .detail-figure { font-size: 36px; }
 }
+
+/* Settings, from docs/designs/v1/settings.html. The design draws the layout with inline styles. */
+.ex .settings-layout { display: flex; flex-wrap: wrap; gap: 24px 40px; align-items: flex-start; }
+.ex .settings-nav { flex: 1 1 200px; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.ex .settings-nav .row { display: flex; min-height: 44px; margin: 0; width: 100%; font-weight: 600; }
+.ex .settings-sections { flex: 999 1 640px; min-width: 0; max-width: 960px; display: flex; flex-direction: column; gap: 24px; }
+.ex .settings-card { display: flex; flex-direction: column; gap: 20px; padding: 28px; }
+.ex .settings-card-bar { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; }
+.ex .settings-form { display: flex; flex-direction: column; gap: 20px; }
+.ex .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 20px; }
+.ex .settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.ex .settings-row-text { display: flex; flex-direction: column; gap: 4px; }
+.ex .saved-note { color: var(--ok-text); font-weight: 600; }
+
+@media (max-width: 760px) {
+  /* .settings-card would otherwise beat the phone rule for .card. */
+  .ex .settings-card { padding: 18px; }
+}
