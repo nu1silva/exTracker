@@ -5,7 +5,8 @@ An open-source personal expense tracker, built to be multi-user.
 So far you can sign up, sign in and out, and keep a list of your money accounts (bank accounts,
 savings, wallets and cash, each with its own currency and an opening balance) on the Accounts tab
 and the dashboard. Totals are given for each currency. There are no records or budgets yet, so an
-account's balance is its opening balance. Screen designs for the planned app are in
+account's balance is its opening balance. The Settings tab changes your name, base currency, number
+and date format, light or dark theme and password. Screen designs for the planned app are in
 [docs/designs/v1](docs/designs/v1/README.md).
 
 ## Layout
@@ -62,6 +63,20 @@ Sign-up is closed by default, so strangers cannot sign up on a server they can r
 
 Do the same whenever someone else needs to sign up.
 
+### Settings, passwords and deleting a user
+
+Each person changes their own name, base currency and number and date format on the Settings tab.
+The email cannot be changed yet, because that needs outgoing email. The light or dark theme is kept
+in the browser, so it applies on that device only.
+
+- **Changing the password** signs out every other device. The device you changed it on stays
+  signed in. **Sign out other devices** does the same without changing the password, for a lost
+  phone.
+- **Deleting a user** asks for the password. It removes the sign-in, every session and every money
+  account of that user, and cannot be undone. Someone who wants back in signs up again, which needs
+  sign-up open (see above). If the last user is deleted, the server has no users and sign-up is
+  closed: follow "Create the first user" again.
+
 ### Open the app at its configured address
 
 `APP_URL` must be the address exactly as people type it in the browser: scheme, host and port.
@@ -87,10 +102,10 @@ as an argument, because arguments end up in shell history. Outside Docker, run
 
 ### Behind another proxy
 
-The API limits sign-in attempts per address, using the `X-Real-IP` header that nginx sets. If you
-put another proxy in front of nginx, every user then shares that proxy's address and one limit.
-Configure nginx's `real_ip` settings to trust your proxy. Limits are kept in memory, so they reset
-when the API restarts.
+The API limits sign-in, change-password and delete-user attempts per address, using the `X-Real-IP`
+header that nginx sets. If you put another proxy in front of nginx, every user then shares that
+proxy's address and one limit. Configure nginx's `real_ip` settings to trust your proxy. Limits are
+kept in memory, so they reset when the API restarts.
 
 ## Environment variables
 
@@ -109,8 +124,8 @@ comment. Never commit `.env`.
 | `APP_URL` | `http://localhost:${WEB_PORT}` in Compose. Required outside it | api | Public address of the web app, exactly as people type it in the browser. Scheme, host and port must all match, or every sign-in is refused. Use `http://localhost:5173` with `pnpm dev:web` |
 | `AUTH_SECRET` | none, required | api | Signs session cookies. At least 32 characters: `openssl rand -base64 32` |
 | `AUTH_SIGNUP_ENABLED` | `false` | api | `true` lets anyone who can open the app sign up |
-| `DEFAULT_CURRENCY` | `EUR` | api | Base currency of every new user. A current ISO 4217 code: one that ISO has withdrawn, such as `BGN` or `HRK`, stops the API from starting |
-| `DEFAULT_LOCALE` | `en-IE` | api | Locale of every new user (BCP 47) |
+| `DEFAULT_CURRENCY` | `EUR` | api | Base currency of every new user, who can change their own in Settings. A current ISO 4217 code: one that ISO has withdrawn, such as `BGN` or `HRK`, stops the API from starting |
+| `DEFAULT_LOCALE` | `en-IE` | api | Locale of every new user (BCP 47), who can change their own in Settings |
 | `WEB_PORT` | `8080` | web | Host port for the web app |
 | `API_UPSTREAM` | built by Compose | web | Where nginx sends `/api` requests |
 | `API_PROXY_TARGET` | `http://localhost:3000` | web dev server | Where `pnpm dev:web` sends `/api` requests |

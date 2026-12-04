@@ -1,9 +1,10 @@
 # CLAUDE.md
 
 exTracker is an open-source, multi-user personal expense tracker (AGPL-3.0-only). So far people
-can sign up, sign in and out (Better Auth, sessions in Postgres), and keep a list of money
-accounts (name, institution, type, currency, opening balance). There are no records or budgets
-yet, so an account's balance is its opening balance. [README.md](README.md) covers running the
+can sign up, sign in and out (Better Auth, sessions in Postgres), keep a list of money accounts
+(name, institution, type, currency, opening balance), and change their profile, theme and password
+or delete their user in Settings. There are no records or budgets yet, so an account's balance is
+its opening balance. [README.md](README.md) covers running the
 stack, every environment variable and the migration steps. This file covers what you need to
 change the code.
 
@@ -70,6 +71,9 @@ docker compose up --build                             # full stack on http://loc
   `apps/api/src/accounts.ts`, with `user_id = $user` beside the other conditions, never a load
   followed by an owner check. Someone else's row then looks like a missing one: `404`, not `403`.
   Take the user from `signedInUser(request)`, never from the body. Do the same for new tables.
+  Our own queries on `users` are in `apps/api/src/users.ts` (`updateUserSettings`, behind
+  `PATCH /api/me` in `me-routes.ts`); Better Auth makes the rest. `/api/me` has no id in its path,
+  so no request can name another user.
 - **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
   (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
   A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
@@ -85,6 +89,15 @@ docker compose up --build                             # full stack on http://loc
   tests get the adapter from `drizzleAuthAdapter()`, so they use the same options.
   Better Auth turns its own origin check off when it detects a test run; `createAuth` sets
   `disableOriginCheck: false` so the tests check what production does. Keep it.
+  - **Better Auth's `/update-user` is off** (`disabledPaths`). It checks nothing about the name, so
+    it would be a second, unchecked way to change it. `PATCH /api/me` replaces it. `baseCurrency`
+    and `locale` stay `input: false`, so sign-up cannot set them and `update-user` could not.
+  - **The `hooks.before` in `createAuth` must stay.** Better Auth's `/delete-user` deletes without
+    a password when the session is less than a day old (`freshAge`), so anyone at an unlocked
+    device could erase a user. The hook refuses it unless the body has a password
+    (`400 PASSWORD_REQUIRED`). A rate-limit rule allows 3 tries per 10 s, as `/change-password`
+    has by default. Both run only when `NODE_ENV` is `production`, so tests cannot reach the `429`.
+    Deleting a user also deletes their money accounts, because `accounts.user_id` cascades.
 - **API tests run on PGlite**, Postgres compiled to WebAssembly, so they need no server.
   `await buildTestApp()` in `apps/api/test/support.ts` gives each test its own copy of a database
   that has every migration applied, and closes it with the app. Remember:
@@ -172,6 +185,11 @@ docker compose up --build                             # full stack on http://loc
   `eval`. Put styles in `apps/web/src/styles/`. The designs draw some layouts with inline
   styles: turn those into classes in `app.css`. `src/zod-config.ts` must stay the first import of
   `main.tsx`, or Zod's `new Function` check logs a CSP error.
+  - **The theme is chosen per device**, in `localStorage` under `extracker-theme`. `public/theme.js`
+    applies it before the first paint, which only a classic script in `<head>` can do (a module
+    runs after the page is parsed). It must stay a classic, same-origin script, and its key must
+    equal `THEME_STORAGE_KEY` in `src/theme.ts`; a test runs the file to check. The app has a dark
+    theme, so new styles use the tokens from `theme.css` and no fixed colors.
 - **Every API route lives under `/api`.** nginx (Docker) and the Vite dev server pass `/api/*`
   through unchanged, so the browser's `/api/health` is the API's `GET /api/health`. Never strip
   the prefix in a proxy: Better Auth builds its links from `APP_URL` and `/api/auth`. Only the

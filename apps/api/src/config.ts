@@ -24,7 +24,7 @@ const envSchema = z.object({
     .min(32, 'AUTH_SECRET must be at least 32 characters, for example the output of: openssl rand -base64 32'),
   // Closed by default, so strangers cannot create accounts on a server reachable from the internet.
   AUTH_SIGNUP_ENABLED: z.stringbool().default(false),
-  // Every new user starts with these. Users will change their own in Settings, in a later phase.
+  // Every new user starts with these. People change their own in Settings (PATCH /api/me).
   DEFAULT_CURRENCY: currencyCodeSchema.default('EUR'),
   DEFAULT_LOCALE: localeSchema.default('en-IE'),
 });
