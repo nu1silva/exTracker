@@ -265,6 +265,41 @@ describe('AccountFormView', () => {
     expect(render(<AccountFormView {...formProps} values={{ ...formValues, amount: '12.345' }} />)).not.toContain('Saved as');
   });
 
+  it('says that records start the day after the balance date (D19)', () => {
+    expect(render(<AccountFormView {...formProps} />)).toContain(
+      'The balance at the end of this day, as your bank shows it. Records start the day after.',
+    );
+  });
+
+  describe('moving the opening date earlier', () => {
+    const edit = { ...formProps, mode: 'edit' as const, accountName: 'ING Checking', savedDate: '2026-11-01' };
+    const note = 'Also change the opening balance to your balance at the end of this day. Otherwise records you add before 1 Nov 2026 count twice.';
+
+    it('says to change the opening balance too, when editing and the date is earlier than the saved one', () => {
+      const html = render(<AccountFormView {...edit} values={{ ...formValues, date: '2026-10-15' }} />);
+
+      expect(html).toContain(note);
+      expect(html).toMatch(/aria-describedby="account-date-hint account-date-earlier"/);
+    });
+
+    it('says nothing for the saved date, a later date, an empty date, or an account being added', () => {
+      for (const date of ['2026-11-01', '2026-11-20', '']) {
+        expect(render(<AccountFormView {...edit} values={{ ...formValues, date }} />)).not.toContain('count twice');
+      }
+      expect(render(<AccountFormView {...formProps} values={{ ...formValues, date: '2026-10-15' }} />)).not.toContain('count twice');
+      expect(render(<AccountFormView {...edit} savedDate={undefined} values={{ ...formValues, date: '2026-10-15' }} />)).not.toContain('count twice');
+    });
+
+    it('links the note and the refused-date error to the field', () => {
+      const html = render(
+        <AccountFormView {...edit} values={{ ...formValues, date: '2026-10-15' }} errors={{ date: 'This account has records on or before that date. Choose an earlier date.' }} />,
+      );
+
+      expect(html).toMatch(/aria-describedby="account-date-hint account-date-earlier account-date-error"/);
+      expect(html).toContain('<p class="form-error" id="account-date-error">This account has records on or before that date. Choose an earlier date.</p>');
+    });
+  });
+
   it('says the balance is the one at the end of the day, and shows the date as written', () => {
     const html = render(<AccountFormView {...formProps} />);
 
@@ -324,6 +359,17 @@ describe('AccountFormView', () => {
     expect(html).toContain('Delete <strong>ING Checking</strong>? This cannot be undone.');
     expect(html).toContain('<button type="button" class="btn btn-danger">Delete account</button>');
     expect(html).toContain('>Keep account</button>');
+  });
+
+  it('says why the account cannot be deleted, in the place of the delete question and the Delete button', () => {
+    const blocked = 'This account has records, so it cannot be deleted. Delete those records, or move them to another account, first.';
+    const html = render(<AccountFormView {...formProps} mode="edit" accountName="ING Checking" deleteBlocked={blocked} />);
+
+    expect(html).toContain(`<p class="form-error" role="alert">${blocked}</p>`);
+    expect(html).not.toContain('Delete account</button>');
+    expect(html).not.toContain('This cannot be undone');
+    // Still asking, and blocked: the message wins, so no Delete button is left to press again.
+    expect(render(<AccountFormView {...formProps} mode="edit" confirmingDelete deleteBlocked={blocked} />)).not.toContain('Keep account');
   });
 
   it('links a field’s error to the field with aria-describedby, and marks the field invalid', () => {

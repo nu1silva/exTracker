@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_TYPES, CURRENCY_MINOR_UNITS, MAX_AMOUNT_MINOR, type Account } from '@extracker/shared';
 import { ApiRequestError, UnauthorizedError } from '../src/api.ts';
-import { isNameTaken, messageForAccountError } from '../src/account-errors.ts';
+import { isAccountInUse, isNameTaken, isRecordsBeforeOpeningDate, messageForAccountError } from '../src/account-errors.ts';
 import {
   currencyOptions,
   emptyAccountForm,
   formFromAccount,
+  initialAccountForm,
   validateAccountForm,
   type AccountFormValues,
 } from '../src/account-form.ts';
@@ -159,6 +160,12 @@ describe('messageForAccountError', () => {
     ['ACCOUNT_NAME_TAKEN', 409, 'You already have an account with that name.'],
     ['NOT_FOUND', 404, 'This account no longer exists.'],
     ['INVALID_INPUT', 400, 'Some of the details are not valid. Check them and try again.'],
+    ['RECORDS_BEFORE_OPENING_DATE', 409, 'This account has records on or before that date. Choose an earlier date.'],
+    [
+      'ACCOUNT_HAS_RECORDS',
+      409,
+      'This account has records, so it cannot be deleted. Delete those records, or move them to another account, first.',
+    ],
   ])('says what %s means', (code, status, message) => {
     expect(messageForAccountError(apiError(status, code))).toBe(message);
   });
@@ -182,6 +189,34 @@ describe('messageForAccountError', () => {
     expect(isNameTaken(apiError(409, 'ACCOUNT_NAME_TAKEN'))).toBe(true);
     expect(isNameTaken(apiError(409, 'OTHER'))).toBe(false);
     expect(isNameTaken(new Error('x'))).toBe(false);
+  });
+
+  it('knows an opening date that records forbid, and an account that records use', () => {
+    expect(isRecordsBeforeOpeningDate(apiError(409, 'RECORDS_BEFORE_OPENING_DATE'))).toBe(true);
+    expect(isRecordsBeforeOpeningDate(apiError(409, 'ACCOUNT_HAS_RECORDS'))).toBe(false);
+    expect(isAccountInUse(apiError(409, 'ACCOUNT_HAS_RECORDS'))).toBe(true);
+    expect(isAccountInUse(apiError(409, 'ACCOUNT_NAME_TAKEN'))).toBe(false);
+    expect(isAccountInUse(new Error('x'))).toBe(false);
+  });
+});
+
+describe('initialAccountForm', () => {
+  const user = { baseCurrency: 'EUR', locale: 'en-IE' };
+
+  it('offers yesterday as the opening date of a new account, so records can start today', () => {
+    expect(initialAccountForm(undefined, user, new Date(2026, 11, 15, 12)).date).toBe('2026-12-14');
+    expect(initialAccountForm(undefined, user, new Date(2026, 11, 1, 12)).date).toBe('2026-11-30');
+  });
+
+  it('starts a new account in the base currency, with nothing typed', () => {
+    expect(initialAccountForm(undefined, user, new Date(2026, 11, 15))).toMatchObject({ name: '', currency: 'EUR', amount: '' });
+  });
+
+  it('keeps the account’s own date when editing, whatever today is', () => {
+    const saved = account({ openingDate: '2026-11-01', openingBalanceMinor: 214000 });
+
+    expect(initialAccountForm(saved, user, new Date(2026, 11, 15))).toEqual(formFromAccount(saved, 'en-IE'));
+    expect(initialAccountForm(saved, user, new Date(2026, 11, 15)).date).toBe('2026-11-01');
   });
 });
 

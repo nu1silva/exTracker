@@ -5,6 +5,7 @@ import {
   type AccountType,
   type CreateAccountInput,
 } from '@extracker/shared';
+import { yesterdayIsoDate } from './dates.ts';
 import { formatPlainAmount, parseAmount } from './money.ts';
 
 /** What the add and edit form holds. Every value is text, as typed, except the type. */
@@ -25,6 +26,18 @@ export const ACCOUNT_FORM_FIELDS: AccountFormField[] = ['name', 'institution', '
 
 export function emptyAccountForm(baseCurrency: string, today: string): AccountFormValues {
   return { name: '', institution: '', type: 'checking', currency: baseCurrency, amount: '', date: today };
+}
+
+/**
+ * What the drawer starts with: the account's own values when editing, and for a new account
+ * yesterday as the opening date (D19), so today's records can be added at once.
+ */
+export function initialAccountForm(
+  account: Account | undefined,
+  user: { baseCurrency: string; locale: string },
+  now: Date = new Date(),
+): AccountFormValues {
+  return account ? formFromAccount(account, user.locale) : emptyAccountForm(user.baseCurrency, yesterdayIsoDate(now));
 }
 
 export function formFromAccount(account: Account, locale: string): AccountFormValues {

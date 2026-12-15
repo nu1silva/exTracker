@@ -248,6 +248,15 @@ describe('CategoryFormView', () => {
     expect(html).not.toContain('type="radio"');
   });
 
+  it('says why a category with records cannot be deleted, in the place of the delete question', () => {
+    const blocked = 'This category, or one of its subcategories, has records, so it cannot be deleted. Delete those records, or move them to another category, first.';
+    const html = render(<CategoryFormView {...formProps} mode="edit" category={housing} subcategories={[rent]} deleteBlocked={blocked} />);
+
+    expect(html).toContain(`<p class="form-error" role="alert">${blocked}</p>`);
+    expect(html).not.toContain('>Delete category<');
+    expect(html).not.toContain('This cannot be undone');
+  });
+
   it('has a red Delete button that asks first, naming the subcategories that go with it', () => {
     const asking = render(
       <CategoryFormView {...formProps} mode="edit" category={housing} subcategories={[rent, rent]} confirmingDelete />,

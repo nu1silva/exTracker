@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CATEGORY_COLORS, type Category, type CategoryColor } from '@extracker/shared';
 import { ApiRequestError, UnauthorizedError } from '../src/api.ts';
-import { messageForCategoryError, isCategoryNameTaken } from '../src/category-errors.ts';
+import { messageForCategoryError, isCategoryInUse, isCategoryNameTaken } from '../src/category-errors.ts';
 import { COLOR_LABELS, categoryTree, colorClass, suggestedColor } from '../src/category-tree.ts';
 
 let counter = 0;
@@ -113,6 +113,15 @@ describe('messageForCategoryError', () => {
     expect(messageForCategoryError(apiError('INVALID_INPUT', 400))).toBe(
       'Some of the details are not valid. Check them and try again.',
     );
+  });
+
+  it('says why a category with records cannot be deleted, and what to do', () => {
+    expect(messageForCategoryError(apiError('CATEGORY_HAS_RECORDS'))).toBe(
+      'This category, or one of its subcategories, has records, so it cannot be deleted. Delete those records, or move them to another category, first.',
+    );
+    expect(isCategoryInUse(apiError('CATEGORY_HAS_RECORDS'))).toBe(true);
+    expect(isCategoryInUse(apiError('CATEGORY_NAME_TAKEN'))).toBe(false);
+    expect(isCategoryInUse(new Error('x'))).toBe(false);
   });
 
   it('has a sentence for an ended session, a network failure and anything else', () => {
