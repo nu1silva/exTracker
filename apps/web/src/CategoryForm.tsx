@@ -11,7 +11,7 @@ import {
 } from '@extracker/shared';
 import { FormError } from './auth-page.tsx';
 import { categoriesQueryKey, createCategory, deleteCategory, updateCategory } from './categories.ts';
-import { editCategoryPath, newSubcategoryPath, settingsPath } from './category-paths.ts';
+import { editCategoryPath, newSubcategoryPath, categoriesPath } from './category-paths.ts';
 import { isCategoryNameTaken, messageForCategoryError } from './category-errors.ts';
 import {
   CATEGORY_FORM_FIELDS,
@@ -262,7 +262,7 @@ export function CategoryFormDrawer({ mode, categories, category, parent: addingT
   const [serverError, setServerError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  const backTo = parent ? editCategoryPath(parent.id) : settingsPath;
+  const backTo = parent ? editCategoryPath(parent.id) : categoriesPath;
 
   // StrictMode runs effects twice in development. showModal() on an open dialog throws, and a
   // close() in a cleanup would fire the close event and navigate away at once, so neither.

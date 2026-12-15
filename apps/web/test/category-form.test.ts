@@ -7,7 +7,7 @@ import {
   validateCategoryEdit,
   validateNewCategory,
 } from '../src/category-form.ts';
-import { editCategoryPath, newCategoryPath, newSubcategoryPath, settingsPath } from '../src/category-paths.ts';
+import { editCategoryPath, newCategoryPath, newSubcategoryPath, categoriesPath } from '../src/category-paths.ts';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const food: Category = { id, parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
@@ -76,7 +76,7 @@ describe('validateCategoryEdit', () => {
 
 describe('the drawer addresses', () => {
   it('are under /settings/categories, so the Back button closes a drawer', () => {
-    expect(settingsPath).toBe('/settings');
+    expect(categoriesPath).toBe('/settings/categories');
     expect(newCategoryPath).toBe('/settings/categories/new');
     expect(editCategoryPath(id)).toBe(`/settings/categories/${id}/edit`);
     expect(newSubcategoryPath(id)).toBe(`/settings/categories/${id}/new`);

@@ -38,7 +38,6 @@
 /* Dashboard */
 .ex .welcome { display: flex; flex-direction: column; gap: 8px; }
 .ex .welcome p { margin: 0; }
-.ex .status-card { display: flex; flex-direction: column; gap: 12px; max-width: 420px; }
 .ex .status-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 .ex .status-card dt { font-weight: 600; }
 .ex .status-card dd { margin: 0; color: var(--text-2); }
@@ -114,6 +113,7 @@
 .ex .settings-layout { display: flex; flex-wrap: wrap; gap: 24px 40px; align-items: flex-start; }
 .ex .settings-nav { flex: 1 1 200px; display: flex; flex-wrap: wrap; gap: 2px 4px; }
 .ex .settings-nav .row { display: flex; min-height: 44px; margin: 0; width: 100%; font-weight: 600; }
+.ex .settings-nav .row[aria-current="page"] { background: var(--raised); }
 .ex .settings-sections { flex: 999 1 640px; min-width: 0; max-width: 960px; display: flex; flex-direction: column; gap: 24px; }
 .ex .settings-card { display: flex; flex-direction: column; gap: 20px; padding: 28px; }
 .ex .settings-card-list { gap: 14px; }

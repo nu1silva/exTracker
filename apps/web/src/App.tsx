@@ -18,10 +18,18 @@ export function App() {
         <Route path="accounts/new" element={<AccountsPage drawer="add" />} />
         <Route path="accounts/:id" element={<AccountsPage />} />
         <Route path="accounts/:id/edit" element={<AccountsPage drawer="edit" />} />
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="settings/categories/new" element={<SettingsPage drawer="add" />} />
-        <Route path="settings/categories/:id/new" element={<SettingsPage drawer="add-subcategory" />} />
-        <Route path="settings/categories/:id/edit" element={<SettingsPage drawer="edit" />} />
+        {/* Each section of Settings is a page. The category drawers are over Categories. */}
+        <Route path="settings" element={<Navigate to="/settings/profile" replace />} />
+        <Route path="settings/profile" element={<SettingsPage section="profile" />} />
+        <Route path="settings/appearance" element={<SettingsPage section="appearance" />} />
+        <Route path="settings/categories" element={<SettingsPage section="categories" />} />
+        <Route path="settings/categories/new" element={<SettingsPage section="categories" drawer="add" />} />
+        <Route path="settings/categories/:id/new" element={<SettingsPage section="categories" drawer="add-subcategory" />} />
+        <Route path="settings/categories/:id/edit" element={<SettingsPage section="categories" drawer="edit" />} />
+        <Route path="settings/security" element={<SettingsPage section="security" />} />
+        <Route path="settings/data" element={<SettingsPage section="data" />} />
+        <Route path="settings/system" element={<SettingsPage section="system" />} />
+        <Route path="settings/*" element={<Navigate to="/settings/profile" replace />} />
       </Route>
       {/* No other pages yet. Signed-out people then go on to sign in. */}
       <Route path="*" element={<Navigate to="/" replace />} />
