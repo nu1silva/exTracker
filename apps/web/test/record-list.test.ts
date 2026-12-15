@@ -7,6 +7,7 @@ import {
   formatRecordAmount,
   groupByDay,
   inAndOut,
+  latestRecordsRange,
   readRecordsAddress,
   recordAccountText,
   recordAmount,
@@ -391,5 +392,20 @@ describe('recordsListTarget', () => {
     recordsListTarget(open, { month: '2026-01', kind: null });
     expect(open.get('month')).toBe('2026-10');
     expect(open.get('record')).toBe(id(7));
+  });
+});
+
+describe('latestRecordsRange', () => {
+  it('is today and the 29 days before it: 30 days, none ahead of today', () => {
+    expect(latestRecordsRange('2026-11-30')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(latestRecordsRange('2026-12-15')).toEqual({ from: '2026-11-16', to: '2026-12-15' });
+  });
+
+  it('is not the month: the first of a month still looks back', () => {
+    expect(latestRecordsRange('2026-12-01')).toEqual({ from: '2026-11-02', to: '2026-12-01' });
+    expect(latestRecordsRange('2027-01-01')).toEqual({ from: '2026-12-03', to: '2027-01-01' });
+    // February has 28 days in 2027 and 29 in 2028.
+    expect(latestRecordsRange('2027-03-01')).toEqual({ from: '2027-01-31', to: '2027-03-01' });
+    expect(latestRecordsRange('2028-03-01')).toEqual({ from: '2028-02-01', to: '2028-03-01' });
   });
 });

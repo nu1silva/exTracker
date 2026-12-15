@@ -100,3 +100,17 @@ export function formatFullDay(isoDate: string, locale: string): string {
     timeZone: 'UTC',
   }).format(date);
 }
+
+/** "November" for "2026-11": a heading that already means this year. */
+export function formatMonthName(month: string, locale: string): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return month;
+  return new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(date);
+}
+
+/** "24 Nov" for "2026-11-24": a row in a short list, where the month is on screen already. */
+export function formatShortDay(isoDate: string, locale: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date);
+}

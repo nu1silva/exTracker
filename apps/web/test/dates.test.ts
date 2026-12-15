@@ -6,6 +6,8 @@ import {
   formatDay,
   formatFullDay,
   formatMonth,
+  formatMonthName,
+  formatShortDay,
   monthOf,
   monthRange,
   shiftMonth,
@@ -186,5 +188,31 @@ describe('formatMonth, formatDay and formatFullDay', () => {
     expect(formatMonth('soon', 'en-IE')).toBe('soon');
     expect(formatDay('soon', 'en-IE')).toBe('soon');
     expect(formatFullDay('soon', 'en-IE')).toBe('soon');
+  });
+});
+
+describe('formatMonthName and formatShortDay', () => {
+  it('write the month without its year, and the day in short, in the language', () => {
+    expect(formatMonthName('2026-11', 'en-IE')).toBe('November');
+    expect(formatMonthName('2026-11', 'nl-NL')).toBe('november');
+    expect(formatShortDay('2026-11-24', 'en-IE')).toBe('24 Nov');
+    expect(formatShortDay('2026-11-05', 'en-IE')).toBe('5 Nov');
+    expect(formatShortDay('2026-11-24', 'en-US')).toBe('Nov 24');
+  });
+
+  it.each(['Pacific/Honolulu', 'America/Los_Angeles', 'UTC', 'Europe/Amsterdam', 'Pacific/Kiritimati'])(
+    'name the same day in %s',
+    (timeZone) => {
+      process.env.TZ = timeZone;
+      expect(formatShortDay('2026-11-24', 'en-IE')).toBe('24 Nov');
+      expect(formatShortDay('2026-01-01', 'en-IE')).toBe('1 Jan');
+      expect(formatMonthName('2026-01', 'en-IE')).toBe('January');
+      expect(formatMonthName('2026-12', 'en-IE')).toBe('December');
+    },
+  );
+
+  it('give back what they cannot read', () => {
+    expect(formatMonthName('soon', 'en-IE')).toBe('soon');
+    expect(formatShortDay('soon', 'en-IE')).toBe('soon');
   });
 });

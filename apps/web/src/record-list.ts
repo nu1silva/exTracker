@@ -1,6 +1,6 @@
 import { RECORD_KINDS, type Account, type Category, type MoneyRecord, type RecordKind } from '@extracker/shared';
 import { categoryLabel, colorClass } from './category-tree.ts';
-import { MONTH_PATTERN, formatFullDay, monthOf } from './dates.ts';
+import { MONTH_PATTERN, addDays, formatFullDay, monthOf } from './dates.ts';
 import { formatMoney, formatTotals } from './money.ts';
 import { KIND_LABELS, formatRate, personalRate, withoutDrawer } from './record-form.ts';
 
@@ -301,4 +301,13 @@ export function recordsListTarget(
 ): { pathname: string; search: string } {
   const search = withoutDrawer(changeRecordsAddress(params, changes)).toString();
   return { pathname: '/records', search: search ? `?${search}` : '' };
+}
+
+/**
+ * The dashboard's period: today and the 29 days before it, 30 days. It ends today, not at the end
+ * of the month, so a record dated ahead (D11) waits for its day with no filter in the browser, and
+ * it starts 29 days back, not on the first of the month, so the card is not empty on the 1st.
+ */
+export function latestRecordsRange(today: string): { from: string; to: string } {
+  return { from: addDays(today, -29), to: today };
 }

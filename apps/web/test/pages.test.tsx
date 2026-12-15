@@ -182,4 +182,12 @@ describe('DashboardView', () => {
     // Server rendering does not run the query, so it is still loading here.
     expect(html).toContain('Loading your accounts…');
   });
+
+  it('has a Latest records card next to it that waits for the records, with a link to the tab', () => {
+    const html = render(<DashboardView user={user} />);
+    expect(html).toContain('<h2 id="latest-records-title" class="h2">Latest records</h2>');
+    expect(html).toContain('href="/records"');
+    expect(html).toContain('Loading your records…');
+    expect(html.indexOf('Accounts</h2>')).toBeLessThan(html.indexOf('Latest records</h2>'));
+  });
 });

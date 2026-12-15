@@ -259,7 +259,7 @@ describe('DeleteUserSettingsView', () => {
     const html = render(<DeleteUserSettingsView {...props} />);
 
     expect(html).toContain('Delete your sign-in and data');
-    expect(html).toContain('Removes your sign-in and all your accounts and categories. This cannot be undone.');
+    expect(html).toContain('Removes your sign-in and all your accounts, categories and records. This cannot be undone.');
     expect(html).toMatch(/<button[^>]*class="btn btn-danger"[^>]*>Delete sign-in and data<\/button>/);
     expect(html).not.toContain('Delete account');
     expect(html).not.toContain('<form');

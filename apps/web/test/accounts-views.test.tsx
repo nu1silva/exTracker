@@ -1,13 +1,18 @@
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import type { Account, AccountsResponse } from '@extracker/shared';
+import type { Account, AccountsResponse, Category, MoneyRecord } from '@extracker/shared';
 import { currencyOptions, type AccountFormValues } from '../src/account-form.ts';
 import { AccountFormView, type AccountFormViewProps } from '../src/AccountForm.tsx';
 import { AccountsCardView, type AccountsCardViewProps } from '../src/AccountsCard.tsx';
-import { AccountsView, type AccountsViewProps } from '../src/AccountsPage.tsx';
+import type { AccountRecordsState } from '../src/AccountRecords.tsx';
+import { AccountsPage, AccountsView, type AccountsViewProps } from '../src/AccountsPage.tsx';
+import { accountsQueryKey } from '../src/accounts.ts';
+import { categoriesQueryKey } from '../src/categories.ts';
+import { monthOf, monthRange, todayIsoDate } from '../src/dates.ts';
+import { recordsQuery } from '../src/records.ts';
 import { LoadError } from '../src/LoadError.tsx';
 
 function render(node: ReactNode) {
@@ -53,6 +58,36 @@ const euroOnly: AccountsResponse = {
   totals: [{ currency: 'EUR', balanceMinor: 634000 }],
 };
 
+const food: Category = { id: '00000000-0000-4000-8000-000000000101', parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
+const groceries: Category = { id: '00000000-0000-4000-8000-000000000102', parentId: food.id, name: 'Groceries', kind: 'expense', color: null };
+const salary: Category = { id: '00000000-0000-4000-8000-000000000103', parentId: null, name: 'Salary', kind: 'income', color: null };
+
+const record = (n: number, overrides: Partial<MoneyRecord>): MoneyRecord => ({
+  id: `00000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`,
+  kind: 'expense',
+  date: '2026-11-24',
+  description: null,
+  accountId: ing.id,
+  amountMinor: 3425,
+  categoryId: groceries.id,
+  toAccountId: null,
+  toAmountMinor: null,
+  ...overrides,
+});
+const albert = record(1, { description: 'Albert Heijn' });
+const paid = record(2, { kind: 'income', categoryId: salary.id, amountMinor: 328000, date: '2026-11-25' });
+const toSavings = record(3, { kind: 'transfer', categoryId: null, toAccountId: savings.id, amountMinor: 50000, toAmountMinor: 50000, date: '2026-11-22' });
+const toWise = record(4, { kind: 'transfer', categoryId: null, accountId: savings.id, toAccountId: wise.id, amountMinor: 10000, toAmountMinor: 10760, date: '2026-11-20' });
+const onCash = record(5, { accountId: cash.id, description: 'Bakery', amountMinor: 450, date: '2026-11-23' });
+
+const recordsState: AccountRecordsState = {
+  month: '2026-11',
+  status: 'ready',
+  fetching: false,
+  onRetry: () => {},
+  data: { records: [paid, albert, toSavings, toWise, onCash], categories: [food, groceries, salary] },
+};
+
 const viewProps: AccountsViewProps = {
   locale: 'en-IE',
   status: 'ready',
@@ -60,7 +95,9 @@ const viewProps: AccountsViewProps = {
   data: mixed,
   selectedId: undefined,
   onRetry: () => {},
+  records: recordsState,
 };
+const details = (html: string) => html.slice(html.indexOf('aria-label="Account details"'));
 
 describe('AccountsView', () => {
   it('shows a loading line, under the heading', () => {
@@ -159,7 +196,7 @@ describe('AccountsView', () => {
     const html = render(<AccountsView {...viewProps} selectedId={ing.id} />);
 
     expect(html).toContain('<span class="figure detail-figure tnum">€2,140.00</span>');
-    expect(html).toContain('Opening balance €2,140.00 on 1 Nov 2026');
+    expect(html).toContain('Opening balance €2,140.00 on 1 Nov 2026. Records start the day after.');
     expect(html).toContain('Checking · ING · EUR');
     expect(html).toMatch(new RegExp(`<a class="btn" href="/accounts/${ing.id}/edit"[^>]*>Edit account</a>`));
   });
@@ -171,13 +208,183 @@ describe('AccountsView', () => {
     expect(render(<AccountsView {...viewProps} data={data} />)).toContain('−€12.30');
   });
 
-  it('says where the records will go, and has no Transfer or Reconcile button', () => {
-    const html = render(<AccountsView {...viewProps} />);
+  it('has a Transfer button that opens the form from this account, and no Reconcile button', () => {
+    const html = render(<AccountsView {...viewProps} selectedId={ing.id} />);
 
-    expect(html).toContain('No records yet. Until records can be added, the balance is the opening balance.');
-    expect(html).not.toMatch(/Transfer|Reconcile/);
+    expect(html).toMatch(
+      new RegExp(`<a class="btn" href="/\\?record=new&amp;record-kind=transfer&amp;record-account=${ing.id}"[^>]*>Transfer</a>`),
+    );
+    expect(html).not.toContain('Reconcile');
+    expect(html).not.toContain('No records yet');
   });
 
+  it('hides Transfer when there is no second account to move money to', () => {
+    const one = { accounts: [ing], totals: [{ currency: 'EUR', balanceMinor: 214000 }] };
+
+    const html = render(<AccountsView {...viewProps} data={one} />);
+
+    expect(html).not.toMatch(/class="btn"[^>]*>Transfer</);
+    expect(html).not.toContain('record-kind=transfer');
+    // The Edit button is still there.
+    expect(html).toContain('Edit account');
+  });
+});
+
+describe('the records of an account', () => {
+  it('lists the selected account’s records of the month, signed from its side, newest first', () => {
+    const html = details(render(<AccountsView {...viewProps} selectedId={ing.id} />));
+
+    expect(html).toContain('<h3 id="account-records-title" class="h2">Records in November</h3>');
+    // The API's order is kept: newest first.
+    const names = [...html.matchAll(/<span class="clip row-name">([^<]*)<\/span>/g)].map((match) => match[1]);
+    expect(names).toEqual(['Salary', 'Albert Heijn', 'Transfer to bunq Savings']);
+    expect(html).toContain('<span class="tnum row-amount">+€3,280.00</span>');
+    expect(html).toContain('<span class="tnum row-amount">−€34.25</span>');
+    expect(html).toContain('<span class="tnum row-amount">−€500.00</span>');
+    expect(html).toContain('<span class="t3 tnum">25 Nov</span>');
+    expect(html).toContain('<span class="t3 clip">Food › Groceries</span>');
+    expect(html).toContain('<span class="t3 clip">Transfer</span>');
+  });
+
+  it('leaves out the records of other accounts', () => {
+    const html = details(render(<AccountsView {...viewProps} selectedId={ing.id} />));
+
+    expect(html).not.toContain('Bakery');
+    expect(html).not.toContain('Transfer to Wise USD');
+  });
+
+  it('shows a transfer into the account as money that arrived, as much as arrived', () => {
+    const html = details(render(<AccountsView {...viewProps} selectedId={savings.id} />));
+
+    expect(html).toContain('Transfer from ING Checking');
+    expect(html).toContain('<span class="tnum row-amount">+€500.00</span>');
+    // Out of the account in its own currency.
+    expect(html).toContain('Transfer to Wise USD');
+    expect(html).toContain('<span class="tnum row-amount">−€100.00</span>');
+  });
+
+  it('links each record to the Records tab, in its month and with this account', () => {
+    const html = details(render(<AccountsView {...viewProps} selectedId={ing.id} />));
+
+    expect(html).toMatch(new RegExp(`<a class="row account-record-row" href="/records/${albert.id}\\?month=2026-11&amp;account=${ing.id}"`));
+  });
+
+  it('links to the account’s records in the Records tab, also when there are none', () => {
+    const empty = { ...recordsState, data: { records: [], categories: [food, groceries, salary] } };
+    const html = details(render(<AccountsView {...viewProps} selectedId={ing.id} records={empty} />));
+
+    expect(html).toMatch(new RegExp(`<a class="card-link" href="/records\\?account=${ing.id}"[^>]*>Open in Records</a>`));
+    expect(html).toContain('No records in November.');
+    expect(html).not.toContain('account-record-row');
+  });
+
+  it('names the month in the locale, not a fixed language', () => {
+    const html = details(render(<AccountsView {...viewProps} locale="nl-NL" selectedId={ing.id} />));
+
+    expect(html).toContain('Records in november');
+  });
+
+  it('has no Balance column', () => {
+    expect(details(render(<AccountsView {...viewProps} selectedId={ing.id} />))).not.toMatch(/Balance<|class="[^"]*balance/i);
+  });
+
+  it('shows its own loading line and keeps the rest of the details', () => {
+    const html = details(render(<AccountsView {...viewProps} selectedId={ing.id} records={{ ...recordsState, status: 'loading', data: undefined }} />));
+
+    expect(html).toContain('<p role="status" class="t2">Loading records…</p>');
+    expect(html).toContain('Edit account');
+    expect(html).toContain('€2,140.00');
+  });
+
+  it('shows its own error with Retry, inside the details, and not the page’s', () => {
+    const html = render(<AccountsView {...viewProps} selectedId={ing.id} records={{ ...recordsState, status: 'error', data: undefined }} />);
+
+    expect(details(html)).toContain('Cannot load the records');
+    expect(details(html)).toMatch(/<button type="button" class="btn">Retry<\/button>/);
+    expect(html).not.toContain('Cannot load your accounts');
+    expect(html).toContain('ING Checking');
+  });
+});
+
+describe('AccountsPage', () => {
+  // Server rendering fetches nothing, so the page shows what the query cache holds. The records
+  // are the ones of the month that today is in, and the section waits for them and the categories.
+  const user = { id: '0b6e9f1c-3f3a-4f43-9d2c-6a1f6b2f9e10', name: 'Sam', email: 'sam@example.com', baseCurrency: 'EUR', locale: 'en-IE' };
+  const today = todayIsoDate();
+  const thisMonth = monthOf(today);
+
+  const page = (seed: { records?: { from: string; to: string }; categories?: boolean }) => {
+    const client = new QueryClient();
+    client.setQueryData(accountsQueryKey, euroOnly);
+    if (seed.records) client.setQueryData(recordsQuery(seed.records).queryKey, { records: [record(7, { date: today, description: 'Lunch' })] });
+    if (seed.categories) client.setQueryData(categoriesQueryKey, { categories: [food, groceries, salary] });
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/accounts/${ing.id}`]}>
+          <Routes>
+            <Route element={<Outlet context={user} />}>
+              <Route path="accounts/:id" element={<AccountsPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it('shows the records of the month today is in, once the records and the categories are there', () => {
+    const html = page({ records: monthRange(thisMonth), categories: true });
+
+    expect(html).toContain('Lunch');
+    expect(html).not.toContain('Loading records…');
+  });
+
+  it('waits for the categories, which label the rows', () => {
+    expect(page({ records: monthRange(thisMonth) })).toContain('Loading records…');
+  });
+
+  it('waits for the records, and not for another month’s', () => {
+    expect(page({ categories: true })).toContain('Loading records…');
+    expect(page({ records: monthRange('2020-01'), categories: true })).toContain('Loading records…');
+  });
+
+  it.each([['records'], ['categories']])('shows the error with Retry when the %s fail, and keeps the accounts', (failing) => {
+    // A query that failed once is asked again when it mounts; this one failed after it did.
+    const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
+    client.setQueryData(accountsQueryKey, euroOnly);
+    const range = monthRange(thisMonth);
+    if (failing === 'records') {
+      client.getQueryCache().build(client, { queryKey: recordsQuery(range).queryKey }).setState({ status: 'error', error: new Error('down'), fetchStatus: 'idle' });
+      client.setQueryData(categoriesQueryKey, { categories: [food, groceries, salary] });
+    } else {
+      client.setQueryData(recordsQuery(range).queryKey, { records: [] });
+      client.getQueryCache().build(client, { queryKey: categoriesQueryKey }).setState({ status: 'error', error: new Error('down'), fetchStatus: 'idle' });
+    }
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/accounts/${ing.id}`]}>
+          <Routes>
+            <Route element={<Outlet context={user} />}>
+              <Route path="accounts/:id" element={<AccountsPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(html).toContain('Cannot load the records');
+    expect(html).not.toContain('Loading records…');
+    expect(html).toContain('ING Checking');
+  });
+
+  it('shows the accounts while the records load', () => {
+    const html = page({});
+
+    expect(html).toContain('ING Checking');
+    expect(html).toContain('Edit account');
+  });
+});
+
+describe('AccountsView drawer', () => {
   it('shows the drawer it is given', () => {
     expect(render(<AccountsView {...viewProps}><dialog id="drawer" /></AccountsView>)).toContain('<dialog id="drawer">');
   });

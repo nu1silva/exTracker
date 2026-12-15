@@ -1,14 +1,19 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import type { Account, AccountsResponse } from '@extracker/shared';
 import { accountsQuery } from './accounts.ts';
 import { groupAccounts, shareOfTotal } from './account-groups.ts';
 import { accountTypeLabel } from './account-types.ts';
 import { AccountFormDrawer } from './AccountForm.tsx';
-import { formatDate } from './dates.ts';
+import { AccountRecordsView, type AccountRecordsState } from './AccountRecords.tsx';
+import { categoriesQuery } from './categories.ts';
+import { formatDate, monthOf, monthRange, todayIsoDate } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
 import { formatMoney, formatTotals } from './money.ts';
+import { drawerSearch } from './record-form.ts';
+import { recordsQuery } from './records.ts';
 import { useCurrentUser } from './RequireUser.tsx';
 
 /**
@@ -20,6 +25,13 @@ export function AccountsPage({ drawer }: { drawer?: 'add' | 'edit' }) {
   const { id } = useParams();
   const accounts = useQuery(accountsQuery);
   const data = accounts.data;
+
+  // This month's records, for the details card. The month is read once, so a page left open past
+  // midnight does not change its query under the person's hands.
+  const [month] = useState(() => monthOf(todayIsoDate()));
+  const records = useQuery(recordsQuery(monthRange(month)));
+  const categories = useQuery(categoriesQuery);
+  const recordsReady = records.data !== undefined && categories.data !== undefined;
 
   // An account that is gone, deleted in another tab for example, has no page.
   if (data && id && !data.accounts.some((account) => account.id === id)) return <Navigate to="/accounts" replace />;
@@ -33,6 +45,19 @@ export function AccountsPage({ drawer }: { drawer?: 'add' | 'edit' }) {
       data={data}
       selectedId={id}
       onRetry={() => void accounts.refetch()}
+      records={{
+        month,
+        status: recordsReady ? 'ready' : records.error || categories.error ? 'error' : 'loading',
+        fetching: records.isFetching || categories.isFetching,
+        data:
+          records.data && categories.data
+            ? { records: records.data.records, categories: categories.data.categories }
+            : undefined,
+        onRetry: () => {
+          if (records.error) void records.refetch();
+          if (categories.error) void categories.refetch();
+        },
+      }}
     >
       {data && drawer === 'add' && <AccountFormDrawer key="add" mode="add" user={user} accounts={data.accounts} />}
       {data && drawer === 'edit' && account && (
@@ -52,11 +77,13 @@ export interface AccountsViewProps {
   /** From the address. Without one, or one that is not in the list, the first account is shown. */
   selectedId: string | undefined;
   onRetry: () => void;
+  /** The selected account's records this month, for its details. */
+  records: AccountRecordsState;
   /** The drawer, when one is open. */
   children?: ReactNode;
 }
 
-export function AccountsView({ locale, status, fetching, data, selectedId, onRetry, children }: AccountsViewProps) {
+export function AccountsView({ locale, status, fetching, data, selectedId, onRetry, records, children }: AccountsViewProps) {
   const ready = status === 'ready' && data ? data : undefined;
   const hasAccounts = ready !== undefined && ready.accounts.length > 0;
 
@@ -84,7 +111,12 @@ export function AccountsView({ locale, status, fetching, data, selectedId, onRet
       {status === 'error' && !ready && (
         <LoadError title="Cannot load your accounts" fetching={fetching} onRetry={onRetry} />
       )}
-      {ready && (hasAccounts ? <AccountsLayout data={ready} locale={locale} selectedId={selectedId} /> : <NoAccounts />)}
+      {ready &&
+        (hasAccounts ? (
+          <AccountsLayout data={ready} locale={locale} selectedId={selectedId} records={records} />
+        ) : (
+          <NoAccounts />
+        ))}
       {children}
     </main>
   );
@@ -114,7 +146,17 @@ function NoAccounts() {
   );
 }
 
-function AccountsLayout({ data, locale, selectedId }: { data: AccountsResponse; locale: string; selectedId: string | undefined }) {
+function AccountsLayout({
+  data,
+  locale,
+  selectedId,
+  records,
+}: {
+  data: AccountsResponse;
+  locale: string;
+  selectedId: string | undefined;
+  records: AccountRecordsState;
+}) {
   const groups = groupAccounts(data.accounts, locale);
   const first = groups[0]?.accounts[0];
   const selected = data.accounts.find((account) => account.id === selectedId) ?? first;
@@ -153,12 +195,22 @@ function AccountsLayout({ data, locale, selectedId }: { data: AccountsResponse; 
           </div>
         ))}
       </section>
-      {selected && <AccountDetails account={selected} locale={locale} />}
+      {selected && <AccountDetails account={selected} accounts={data.accounts} locale={locale} records={records} />}
     </div>
   );
 }
 
-function AccountDetails({ account, locale }: { account: Account; locale: string }) {
+function AccountDetails({
+  account,
+  accounts,
+  locale,
+  records,
+}: {
+  account: Account;
+  accounts: Account[];
+  locale: string;
+  records: AccountRecordsState;
+}) {
   return (
     <section className="card account-detail" aria-label="Account details">
       <div className="detail-head">
@@ -171,14 +223,25 @@ function AccountDetails({ account, locale }: { account: Account; locale: string 
           <span className="figure detail-figure tnum">{formatMoney(account.balanceMinor, account.currency, locale)}</span>
           <p className="t2 tnum">
             Opening balance {formatMoney(account.openingBalanceMinor, account.currency, locale)} on{' '}
-            {formatDate(account.openingDate, locale)}
+            {formatDate(account.openingDate, locale)}. Records start the day after.
           </p>
         </div>
-        <Link to={`/accounts/${account.id}/edit`} className="btn">
-          Edit account
-        </Link>
+        <div className="detail-actions">
+          {/* A transfer needs a second account to move the money to. */}
+          {accounts.length > 1 && (
+            <Link
+              to={drawerSearch(new URLSearchParams(), { mode: 'new', kind: 'transfer', accountId: account.id })}
+              className="btn"
+            >
+              Transfer
+            </Link>
+          )}
+          <Link to={`/accounts/${account.id}/edit`} className="btn">
+            Edit account
+          </Link>
+        </div>
       </div>
-      <p className="t2">No records yet. Until records can be added, the balance is the opening balance.</p>
+      <AccountRecordsView account={account} accounts={accounts} locale={locale} {...records} />
     </section>
   );
 }
