@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import type { Account, Category } from '@extracker/shared';
+import type { Account, Category, MoneyRecord } from '@extracker/shared';
 import { RecordFormView, type RecordFormFields, type RecordFormViewProps } from '../src/RecordForm.tsx';
 import type { RecordFormValues } from '../src/record-form.ts';
 
@@ -93,6 +93,21 @@ function field(html: string, name: string): string {
 }
 
 const transfer: RecordFormValues = { ...values, kind: 'transfer', categoryId: '', toAccountId: cash.id };
+
+const archivedCash: Account = { ...cash, archived: true, balanceMinor: 0 };
+const onCash: MoneyRecord = {
+  id: id(501),
+  kind: 'expense',
+  date: '2026-11-20',
+  description: 'Bakery',
+  accountId: cash.id,
+  amountMinor: 450,
+  categoryId: groceries.id,
+  toAccountId: null,
+  toAmountMinor: null,
+};
+/** Editing a record on an archived account, which the drawer shows read-only (D5). */
+const frozen = () => props({ mode: 'edit' }, { record: onCash, accounts: [ing, archivedCash, wise] });
 
 describe('RecordFormView', () => {
   it('is titled Add record, or Edit record when editing', () => {
@@ -275,6 +290,8 @@ describe('RecordFormView', () => {
       props({ mode: 'edit' }, { confirmingDelete: true, errors: { amount: 'x', date: 'y' }, serverError: 'z' }),
       props({}, { values: { ...transfer, toAccountId: wise.id } }),
       props({}, { accounts: [] }),
+      frozen(),
+      props({}, { accounts: [archivedCash] }),
     ]) {
       expect(render(<RecordFormView {...values} />)).not.toMatch(/style=/);
     }
@@ -286,6 +303,62 @@ describe('RecordFormView', () => {
     expect(html).toMatch(/href="\/accounts\/new"[^>]*>Add account<\/a>/);
     expect(html).not.toContain('<form');
     expect(html).toContain('>Add record</h2>');
+  });
+
+  it('shows a record on an archived account read-only, with no form, Save or Delete (D5)', () => {
+    const html = render(<RecordFormView {...frozen()} />);
+    expect(html).toContain('>Record</h2>');
+    expect(html).toContain('Bakery');
+    expect(html).toContain('€4.50');
+    expect(html).toContain('This record is on Cash, which is archived. Restore the account to change or delete this record.');
+    expect(html).toMatch(new RegExp(`href="/accounts/${cash.id}"[^>]*>Go to Cash</a>`));
+    expect(html).toMatch(/<button type="button" class="btn">Close<\/button>/);
+    expect(html).not.toContain('<form');
+    expect(html).not.toContain('Save');
+    expect(html).not.toContain('Delete record');
+  });
+
+  it('shows a transfer read-only when only its other side is archived', () => {
+    const html = render(
+      <RecordFormView
+        {...props(
+          { mode: 'edit' },
+          {
+            record: { ...onCash, kind: 'transfer', categoryId: null, accountId: ing.id, toAccountId: cash.id, toAmountMinor: 450 },
+            accounts: [ing, archivedCash, wise],
+          },
+        )}
+      />,
+    );
+    expect(html).toContain('This record is on Cash, which is archived.');
+    expect(html).not.toContain('<form');
+  });
+
+  it('edits a record as usual when its accounts are active', () => {
+    const html = render(<RecordFormView {...props({ mode: 'edit' }, { record: onCash })} />);
+    expect(html).toContain('>Edit record</h2>');
+    expect(html).toContain('<form');
+  });
+
+  it('says to restore or add an account when every account is archived, and has no form', () => {
+    const html = render(<RecordFormView {...props({}, { accounts: [archivedCash] })} />);
+    expect(html).toContain('Your accounts are all archived. Restore one, or add an account.');
+    expect(html).toMatch(/href="\/accounts"[^>]*>Go to Accounts<\/a>/);
+    expect(html).toMatch(/href="\/accounts\/new"[^>]*>Add account<\/a>/);
+    expect(html).not.toContain('<form');
+  });
+
+  it('leaves archived accounts out of every account list', () => {
+    const add = render(<RecordFormView {...props({}, { accounts: [ing, archivedCash, wise] })} />);
+    expect(add).not.toContain('>Cash,');
+    expect(add).toContain('>ING Checking,');
+    const transferForm = render(
+      <RecordFormView
+        {...props({}, { accounts: [ing, archivedCash, wise], values: { ...transfer, toAccountId: wise.id } })}
+      />,
+    );
+    expect(transferForm).not.toContain('>Cash,');
+    expect(transferForm).toContain('>Wise USD,');
   });
 
   it('shows a loading line, with the title and Close and no form, until everything is in', () => {

@@ -15,6 +15,10 @@ export function messageForRecordError(error: unknown): string {
         return 'That category no longer exists, or is not for this kind of record. Choose another.';
       case 'BEFORE_OPENING_DATE':
         return "The date is on or before the account's opening date. Choose a later date.";
+      case 'ACCOUNT_ARCHIVED':
+        return 'That account is archived. Choose another, or restore it on the Accounts tab.';
+      case 'CATEGORY_ARCHIVED':
+        return 'That category is archived. Choose another, or restore it in Settings.';
       case 'INVALID_INPUT':
         // The form checks these first, so it means the form and the API disagree.
         return 'Some of the details are not valid. Check them and try again.';
@@ -32,8 +36,10 @@ export function fieldForRecordError(error: unknown): RecordFormField | undefined
   if (!(error instanceof ApiRequestError)) return undefined;
   switch (error.body?.code) {
     case 'ACCOUNT_NOT_FOUND':
+    case 'ACCOUNT_ARCHIVED':
       return 'accountId';
     case 'CATEGORY_NOT_FOUND':
+    case 'CATEGORY_ARCHIVED':
       return 'categoryId';
     case 'BEFORE_OPENING_DATE':
       return 'date';
@@ -42,12 +48,19 @@ export function fieldForRecordError(error: unknown): RecordFormField | undefined
   }
 }
 
-/** Whether the lists the form chooses from are out of date: an account or a category is gone, or an opening date moved. */
+const STALE_CHOICE_CODES = new Set([
+  'ACCOUNT_NOT_FOUND',
+  'CATEGORY_NOT_FOUND',
+  'BEFORE_OPENING_DATE',
+  'ACCOUNT_ARCHIVED',
+  'CATEGORY_ARCHIVED',
+]);
+
+/**
+ * Whether the lists the form chooses from are out of date: an account or a category is gone or was
+ * archived, or an opening date moved. Once they are fetched again, an archived choice leaves its
+ * select, and a record whose account was archived turns read-only by itself.
+ */
 export function isStaleChoice(error: unknown): boolean {
-  return (
-    error instanceof ApiRequestError &&
-    (error.body?.code === 'ACCOUNT_NOT_FOUND' ||
-      error.body?.code === 'CATEGORY_NOT_FOUND' ||
-      error.body?.code === 'BEFORE_OPENING_DATE')
-  );
+  return error instanceof ApiRequestError && STALE_CHOICE_CODES.has(error.body?.code ?? '');
 }

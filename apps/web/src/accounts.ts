@@ -31,6 +31,16 @@ export function updateAccount(id: string, input: UpdateAccountInput, fetchImpl?:
   return sendJson('PATCH', `/api/accounts/${encodeURIComponent(id)}`, input, accountSchema, fetchImpl);
 }
 
+/** Puts an account away; only at a zero balance (D2). No body, so no `content-type`. */
+export function archiveAccount(id: string, fetchImpl?: typeof fetch): Promise<Account> {
+  return sendJson('POST', `/api/accounts/${encodeURIComponent(id)}/archive`, undefined, accountSchema, fetchImpl);
+}
+
+/** Brings an archived account back. No body, so no `content-type`. */
+export function restoreAccount(id: string, fetchImpl?: typeof fetch): Promise<Account> {
+  return sendJson('POST', `/api/accounts/${encodeURIComponent(id)}/restore`, undefined, accountSchema, fetchImpl);
+}
+
 /** No body and no `content-type`: the API refuses an empty body that is labelled JSON. */
 export function deleteAccount(id: string, fetchImpl?: typeof fetch): Promise<void> {
   return sendJson('DELETE', `/api/accounts/${encodeURIComponent(id)}`, undefined, undefined, fetchImpl);

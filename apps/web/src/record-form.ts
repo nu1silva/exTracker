@@ -66,7 +66,8 @@ export function sortedAccounts(accounts: Account[], locale: string): Account[] {
 
 /**
  * What a new record starts with: today, the kind asked for (an expense unless the address says
- * otherwise), and the account from the address, else the first by name (D20). The second account
+ * otherwise), and the account from the address, else the first by name (D20). Only active accounts
+ * take records, so an archived account in the address gives the first active one. The second account
  * of a transfer and the category start empty: choosing them is the point of the form.
  */
 export function emptyRecordForm(options: {
@@ -76,7 +77,10 @@ export function emptyRecordForm(options: {
   kind?: RecordKind | undefined;
   accountId?: string | null | undefined;
 }): RecordFormValues {
-  const sorted = sortedAccounts(options.accounts, options.locale);
+  const sorted = sortedAccounts(
+    options.accounts.filter((account) => !account.archived),
+    options.locale,
+  );
   const account = sorted.find((candidate) => candidate.id === options.accountId) ?? sorted[0];
   return {
     kind: options.kind ?? 'expense',
@@ -88,6 +92,20 @@ export function emptyRecordForm(options: {
     date: options.today,
     description: '',
   };
+}
+
+/**
+ * The archived account a record is on, on either side of a transfer, if it is on one. Such a record
+ * is frozen: it cannot be changed or deleted until the account is restored (D5).
+ */
+export function archivedAccountOf(record: MoneyRecord, accounts: Account[]): Account | undefined {
+  return accounts.find(
+    (account) => account.archived && (account.id === record.accountId || account.id === record.toAccountId),
+  );
+}
+
+export function isFrozen(record: MoneyRecord, accounts: Account[]): boolean {
+  return archivedAccountOf(record, accounts) !== undefined;
 }
 
 /** The record's own values, each amount as it would be typed in its account's currency. */

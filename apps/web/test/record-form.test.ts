@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { latestRecordDate, type Account, type Category, type MoneyRecord } from '@extracker/shared';
 import {
   accountOptionLabel,
+  archivedAccountOf,
   categoryOptions,
   changeField,
   changeKind,
@@ -9,6 +10,7 @@ import {
   emptyRecordForm,
   formFromRecord,
   formatRate,
+  isFrozen,
   needsAmountReceived,
   openingDateConflict,
   personalRate,
@@ -110,6 +112,46 @@ describe('emptyRecordForm', () => {
 
   it('has no account when there are none', () => {
     expect(emptyRecordForm({ ...options, accounts: [] }).accountId).toBe('');
+  });
+
+  it('chooses among active accounts only, so an archived one in the address gives the first active one', () => {
+    const closed = { ...dinar, archived: true };
+    const withClosed = [ing, cash, wise, yen, closed];
+
+    expect(emptyRecordForm({ ...options, accounts: withClosed }).accountId).toBe(cash.id);
+    expect(emptyRecordForm({ ...options, accounts: withClosed, accountId: closed.id }).accountId).toBe(cash.id);
+    expect(emptyRecordForm({ ...options, accounts: [closed] }).accountId).toBe('');
+  });
+});
+
+describe('isFrozen (D5)', () => {
+  const closed = { ...cash, archived: true };
+  const list = [ing, closed, wise];
+  const record = (overrides: Partial<MoneyRecord>): MoneyRecord => ({
+    id: id(500),
+    kind: 'expense',
+    date: '2026-11-24',
+    description: null,
+    accountId: ing.id,
+    amountMinor: 100,
+    categoryId: groceries.id,
+    toAccountId: null,
+    toAmountMinor: null,
+    ...overrides,
+  });
+
+  it('is true for a record on an archived account, on either side of a transfer', () => {
+    expect(isFrozen(record({ accountId: closed.id }), list)).toBe(true);
+    expect(isFrozen(record({ kind: 'transfer', categoryId: null, toAccountId: closed.id, toAmountMinor: 100 }), list)).toBe(true);
+    expect(isFrozen(record({ kind: 'transfer', accountId: closed.id, categoryId: null, toAccountId: ing.id, toAmountMinor: 100 }), list)).toBe(true);
+    expect(archivedAccountOf(record({ accountId: closed.id }), list)).toBe(closed);
+  });
+
+  it('is false for a record on active accounts, and for an account that is not in the list', () => {
+    expect(isFrozen(record({}), list)).toBe(false);
+    expect(isFrozen(record({ kind: 'transfer', categoryId: null, toAccountId: wise.id, toAmountMinor: 100 }), list)).toBe(false);
+    expect(isFrozen(record({ accountId: id(999) }), list)).toBe(false);
+    expect(archivedAccountOf(record({}), list)).toBeUndefined();
   });
 });
 

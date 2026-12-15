@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, UnauthorizedError } from '../src/api.ts';
 import { sendJson } from '../src/api.ts';
-import { accountsQuery, createAccount, deleteAccount, fetchAccounts, updateAccount } from '../src/accounts.ts';
+import {
+  accountsQuery,
+  archiveAccount,
+  createAccount,
+  deleteAccount,
+  fetchAccounts,
+  restoreAccount,
+  updateAccount,
+} from '../src/accounts.ts';
 import { fetchAuthOptions } from '../src/auth-options.ts';
 import {
   addDefaultCategories,
@@ -251,6 +259,28 @@ describe('deleteAccount', () => {
     await expect(deleteAccount(account.id, recording(404, apiError('NOT_FOUND')).fetchImpl)).rejects.toBeInstanceOf(
       ApiRequestError,
     );
+  });
+});
+
+describe('archiveAccount and restoreAccount', () => {
+  it.each([
+    ['archive', archiveAccount],
+    ['restore', restoreAccount],
+  ] as const)('%s: send a POST to the account’s path with no body and no content-type, and parse the account', async (path, send) => {
+    const answer = { ...account, archived: path === 'archive' };
+    const { calls, fetchImpl } = recording(200, answer);
+
+    await expect(send(account.id, fetchImpl)).resolves.toEqual(answer);
+
+    expect(calls[0]?.url).toBe(`/api/accounts/${account.id}/${path}`);
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBeNull();
+  });
+
+  it('throws ApiRequestError for a 409, with its code', async () => {
+    const refused = archiveAccount(account.id, recording(409, apiError('ACCOUNT_NOT_EMPTY')).fetchImpl);
+    await expect(refused).rejects.toMatchObject({ status: 409, body: { code: 'ACCOUNT_NOT_EMPTY' } });
   });
 });
 

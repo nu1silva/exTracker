@@ -9,7 +9,7 @@ import {
   type CreateAccountInput,
   type MeResponse,
 } from '@extracker/shared';
-import { createAccount, deleteAccount, updateAccount, accountsQueryKey } from './accounts.ts';
+import { archiveAccount, createAccount, deleteAccount, updateAccount, accountsQueryKey } from './accounts.ts';
 import {
   ACCOUNT_FORM_FIELDS,
   currencyOptions,
@@ -43,18 +43,27 @@ export interface AccountFormViewProps {
   /** The opening date the account has now, so a date moved earlier can say what to change with it. */
   savedDate?: string | undefined;
   confirmingDelete: boolean;
-  /** Why the account cannot be deleted, shown where the delete question was. */
+  /** Why the account cannot be deleted, shown where the delete question was, with Archive below it. */
   deleteBlocked?: string | null | undefined;
+  /**
+   * The account being edited is archived: its opening balance and date are read-only (D8), and it
+   * offers no Archive. Restore is on its details card.
+   */
+  archived?: boolean | undefined;
+  /** An active account's balance is zero, so it can be archived (D2). */
+  canArchive?: boolean | undefined;
   onChange: (field: AccountFormField, value: string) => void;
   onSubmit: () => void;
   onClose: () => void;
   onDeleteRequest: () => void;
   onDeleteConfirm: () => void;
   onDeleteCancel: () => void;
+  onArchive?: (() => void) | undefined;
 }
 
 const dateHint = 'The balance at the end of this day, as your bank shows it. Records start the day after.';
 const currencyHint = "The currency can't be changed. Delete this account and add it again instead.";
+const archivedOpeningHint = 'Restore the account to change these.';
 
 /** The ids that describe a field: its hint, and its error when it has one. */
 function describedBy(field: AccountFormField, hint: boolean, error: string | undefined, extra?: string): string | undefined {
@@ -70,6 +79,30 @@ function FieldNote({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Archive, for an active account: the button and what it does, or, when the balance is not zero, how
+ * to bring it there. Archive is not red: red is only for deleting.
+ */
+function ArchiveControl({ canArchive, pending, onArchive }: { canArchive: boolean; pending: boolean; onArchive: () => void }) {
+  if (!canArchive) {
+    return (
+      <p className="t2 field-note">
+        To archive this account, bring its balance to zero first: transfer what is left, or record how it was spent.
+      </p>
+    );
+  }
+  return (
+    <div className="archive-control">
+      <button type="button" className="btn" onClick={onArchive} disabled={pending} aria-describedby="account-archive-hint">
+        Archive account
+      </button>
+      <p className="t3 field-note" id="account-archive-hint">
+        Leaves the record form and the lists. Its records are kept.
+      </p>
+    </div>
+  );
+}
+
 function FieldError({ field, message }: { field: AccountFormField; message: string | undefined }) {
   return message ? (
     <p className="form-error" id={`account-${field}-error`}>
@@ -82,6 +115,12 @@ function FieldError({ field, message }: { field: AccountFormField; message: stri
 export function AccountFormView(props: AccountFormViewProps) {
   const { mode, locale, values, errors, serverError, pending, currencies, institutions, confirmingDelete } = props;
   const editing = mode === 'edit';
+  // An archived account keeps its opening balance and date, which would move its balance off zero (D8).
+  const openingLocked = editing && props.archived === true;
+  const archiveControl =
+    editing && !props.archived ? (
+      <ArchiveControl canArchive={props.canArchive === true} pending={pending} onArchive={() => props.onArchive?.()} />
+    ) : null;
 
   const amount = parseAmount(values.amount, values.currency, locale);
   // What will be saved, shown while typing, so a separator read the other way round is seen early.
@@ -204,14 +243,17 @@ export function AccountFormView(props: AccountFormViewProps) {
               value={values.amount}
               autoComplete="off"
               required
+              readOnly={openingLocked}
               aria-invalid={errors.amount ? true : undefined}
-              aria-describedby={describedBy('amount', true, errors.amount)}
+              aria-describedby={
+                openingLocked ? 'account-opening-archived' : describedBy('amount', true, errors.amount)
+              }
               onChange={(event) => props.onChange('amount', event.target.value)}
             />
             <span className="amount-code t2">{values.currency}</span>
           </span>
         </label>
-        <FieldNote id="account-amount-hint">Use a minus sign if the account is overdrawn.</FieldNote>
+        {!openingLocked && <FieldNote id="account-amount-hint">Use a minus sign if the account is overdrawn.</FieldNote>}
         <p className="t3 tnum field-note" aria-live="polite">
           {amountPreview}
         </p>
@@ -227,12 +269,21 @@ export function AccountFormView(props: AccountFormViewProps) {
             name="date"
             value={values.date}
             required
+            readOnly={openingLocked}
             aria-invalid={errors.date ? true : undefined}
-            aria-describedby={describedBy('date', true, errors.date, movedEarlier ? 'account-date-earlier' : undefined)}
+            aria-describedby={
+              openingLocked
+                ? 'account-opening-archived'
+                : describedBy('date', true, errors.date, movedEarlier ? 'account-date-earlier' : undefined)
+            }
             onChange={(event) => props.onChange('date', event.target.value)}
           />
         </label>
-        <FieldNote id="account-date-hint">{dateHint}</FieldNote>
+        {openingLocked ? (
+          <FieldNote id="account-opening-archived">{archivedOpeningHint}</FieldNote>
+        ) : (
+          <FieldNote id="account-date-hint">{dateHint}</FieldNote>
+        )}
         {movedEarlier && props.savedDate !== undefined && (
           <FieldNote id="account-date-earlier">
             Also change the opening balance to your balance at the end of this day. Otherwise records you add
@@ -254,12 +305,18 @@ export function AccountFormView(props: AccountFormViewProps) {
         </button>
       </div>
 
+      {/* After a refused delete, Archive moves below the message that offers it. */}
+      {archiveControl && !props.deleteBlocked && <div className="archive-zone">{archiveControl}</div>}
+
       {editing && (
         <div className="delete-zone">
           {props.deleteBlocked ? (
-            <p className="form-error" role="alert">
-              {props.deleteBlocked}
-            </p>
+            <div className="delete-confirm">
+              <p className="form-error" role="alert">
+                {props.deleteBlocked}
+              </p>
+              {archiveControl}
+            </div>
           ) : confirmingDelete ? (
             <div role="group" aria-label="Delete this account" className="delete-confirm">
               <p>
@@ -346,6 +403,7 @@ export function AccountFormDrawer({ mode, user, accounts, account }: AccountForm
     onSuccess: refreshAccounts,
   });
   const remove = useMutation({ mutationFn: (id: string) => deleteAccount(id), onSuccess: refreshAccounts });
+  const archive = useMutation({ mutationFn: (id: string) => archiveAccount(id), onSuccess: refreshAccounts });
 
   function fail(error: unknown) {
     if (isNameTaken(error)) {
@@ -386,6 +444,20 @@ export function AccountFormDrawer({ mode, user, accounts, account }: AccountForm
     }
   }
 
+  // Closes onto the account, which then shows as archived. A balance that changed in another tab
+  // answers 409 ACCOUNT_NOT_EMPTY: the message goes in the alert region and the list is refreshed.
+  async function confirmArchive() {
+    if (!account) return;
+    setServerError(null);
+    try {
+      await archive.mutateAsync(account.id);
+      await navigate(`/accounts/${account.id}`, { replace: true });
+    } catch (error) {
+      setServerError(messageForAccountError(error));
+      void queryClient.invalidateQueries({ queryKey: accountsQueryKey });
+    }
+  }
+
   async function confirmDelete() {
     if (!account) return;
     setServerError(null);
@@ -411,13 +483,15 @@ export function AccountFormDrawer({ mode, user, accounts, account }: AccountForm
         values={values}
         errors={errors}
         serverError={serverError}
-        pending={save.isPending || remove.isPending}
+        pending={save.isPending || remove.isPending || archive.isPending}
         currencies={currencies}
         institutions={institutions}
         accountName={account?.name}
         savedDate={account?.openingDate}
         confirmingDelete={confirmingDelete}
         deleteBlocked={deleteBlocked}
+        archived={account?.archived}
+        canArchive={account !== undefined && account.balanceMinor === 0}
         onChange={(field, value) => {
           setValues((current) => ({ ...current, [field]: value }));
           setErrors((current) => (current[field] === undefined ? current : { ...current, [field]: undefined }));
@@ -427,6 +501,7 @@ export function AccountFormDrawer({ mode, user, accounts, account }: AccountForm
         onDeleteRequest={() => setConfirmingDelete(true)}
         onDeleteConfirm={() => void confirmDelete()}
         onDeleteCancel={() => setConfirmingDelete(false)}
+        onArchive={() => void confirmArchive()}
       />
     </dialog>
   );

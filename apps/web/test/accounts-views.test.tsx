@@ -97,6 +97,7 @@ const viewProps: AccountsViewProps = {
   selectedId: undefined,
   onRetry: () => {},
   records: recordsState,
+  restore: { pending: false, error: undefined, onRestore: () => {} },
 };
 const details = (html: string) => html.slice(html.indexOf('aria-label="Account details"'));
 
@@ -228,6 +229,100 @@ describe('AccountsView', () => {
     expect(html).not.toContain('record-kind=transfer');
     // The Edit button is still there.
     expect(html).toContain('Edit account');
+  });
+});
+
+describe('archived accounts', () => {
+  const closed = account({ name: 'Old ING', institution: 'ING', balanceMinor: 0, archived: true });
+  const alsoClosed = account({ name: 'Cash box', type: 'cash', balanceMinor: 0, archived: true });
+  const withArchived: AccountsResponse = { ...mixed, accounts: [...mixed.accounts, closed, alsoClosed] };
+  const archivedCard = (html: string) => {
+    const start = html.indexOf('<details');
+    return start === -1 ? '' : html.slice(start, html.indexOf('</details>', start));
+  };
+
+  it('leaves them out of the groups, and lists them in a closed card below, by name, with their balances', () => {
+    const html = render(<AccountsView {...viewProps} data={withArchived} />);
+    const card = archivedCard(html);
+
+    expect(card).toMatch(/^<details class="card group-card archived-card">/);
+    expect(card).not.toContain(' open');
+    expect(card).toContain('<h2 class="t3 group-name">Archived accounts</h2>');
+    expect(card).toContain('<span class="t3 tnum">2 accounts</span>');
+    expect(card.indexOf('Cash box')).toBeLessThan(card.indexOf('Old ING'));
+    expect(card).toMatch(new RegExp(`<a class="row account-row archived-row" href="/accounts/${closed.id}"`));
+    expect(card).toContain('<span class="tnum row-amount">€0.00</span>');
+    // The ING group still has only ING Checking, so it has no group total.
+    const groups = html.slice(0, html.indexOf('<details'));
+    expect(groups).not.toContain('Old ING');
+    expect(groups).not.toContain('Cash box');
+  });
+
+  it('has no archived card without archived accounts, and counts one as one', () => {
+    expect(render(<AccountsView {...viewProps} />)).not.toContain('Archived accounts');
+    const one = { ...mixed, accounts: [...mixed.accounts, closed] };
+    expect(archivedCard(render(<AccountsView {...viewProps} data={one} />))).toContain('>1 account</span>');
+  });
+
+  it('counts only active accounts in the summary, and keeps the totals', () => {
+    expect(render(<AccountsView {...viewProps} data={withArchived} />)).toContain('€7,045.00 and US$310.00 across 5 accounts');
+  });
+
+  it('still selects the first active account first', () => {
+    const html = render(<AccountsView {...viewProps} data={withArchived} />);
+
+    expect(details(html)).toContain('<h2 class="h2">bunq Savings</h2>');
+  });
+
+  it('shows an archived account’s details with Restore in place of Transfer, and Edit account', () => {
+    const html = details(render(<AccountsView {...viewProps} data={withArchived} selectedId={closed.id} />));
+
+    expect(html).toContain('<h2 class="h2">Old ING</h2>');
+    expect(html).toContain('Archived. Its records are kept, and it is left out of the record form.');
+    expect(html).toContain('<button type="button" class="btn">Restore account</button>');
+    expect(html).not.toContain('Transfer');
+    expect(html).toMatch(new RegExp(`href="/accounts/${closed.id}/edit"[^>]*>Edit account</a>`));
+    expect(archivedCard(render(<AccountsView {...viewProps} data={withArchived} selectedId={closed.id} />))).toMatch(
+      new RegExp(`aria-current="true"[^>]*href="/accounts/${closed.id}"|href="/accounts/${closed.id}"[^>]*aria-current="true"`),
+    );
+  });
+
+  it('waits while it restores, and shows why a restore failed on that account only', () => {
+    const failed = { pending: false, error: { accountId: closed.id, message: 'This account no longer exists.' }, onRestore: () => {} };
+
+    const pending = render(<AccountsView {...viewProps} data={withArchived} selectedId={closed.id} restore={{ ...failed, error: undefined, pending: true }} />);
+    expect(pending).toContain('<button type="button" class="btn" disabled="">Restoring…</button>');
+
+    const shown = render(<AccountsView {...viewProps} data={withArchived} selectedId={closed.id} restore={failed} />);
+    expect(details(shown)).toContain('<p class="form-error" role="alert">This account no longer exists.</p>');
+    const other = render(<AccountsView {...viewProps} data={withArchived} selectedId={alsoClosed.id} restore={failed} />);
+    expect(other).not.toContain('This account no longer exists.');
+  });
+
+  it('offers Transfer only between active accounts', () => {
+    const pair = { accounts: [ing, closed], totals: [{ currency: 'EUR', balanceMinor: 214000 }] };
+
+    const html = render(<AccountsView {...viewProps} data={pair} selectedId={ing.id} />);
+
+    expect(html).not.toContain('record-kind=transfer');
+  });
+
+  it('says there are no active accounts when all are archived, offers to add one, and shows the first archived one', () => {
+    const allArchived = { accounts: [closed, alsoClosed], totals: [{ currency: 'EUR', balanceMinor: 0 }] };
+
+    const html = render(<AccountsView {...viewProps} data={allArchived} />);
+
+    expect(html).toContain('<h2 id="no-active-accounts" class="h2">No active accounts</h2>');
+    expect(html).toMatch(/<a class="btn btn-primary" href="\/accounts\/new"[^>]*>Add account<\/a>/);
+    expect(html).toContain('<p class="t2 tnum" aria-live="polite">No active accounts</p>');
+    // One Add account button only: the heading has none.
+    expect(html.match(/>Add account<\/a>/g)).toHaveLength(1);
+    expect(details(html)).toContain('<h2 class="h2">Cash box</h2>');
+    expect(html).not.toContain('No accounts yet');
+  });
+
+  it('draws nothing with an inline style', () => {
+    expect(render(<AccountsView {...viewProps} data={withArchived} selectedId={closed.id} />)).not.toMatch(/\sstyle=/);
   });
 });
 
@@ -580,6 +675,63 @@ describe('AccountFormView', () => {
     expect(render(<AccountFormView {...formProps} mode="edit" confirmingDelete deleteBlocked={blocked} />)).not.toContain('Keep account');
   });
 
+  describe('archiving', () => {
+    const editing = { ...formProps, mode: 'edit' as const, accountName: 'ING Checking' };
+
+    it('offers Archive for an active account at zero, above Delete, and not in red', () => {
+      const html = render(<AccountFormView {...editing} canArchive />);
+
+      expect(html).toContain('<div class="archive-zone">');
+      expect(html).toMatch(/<button type="button" class="btn" aria-describedby="account-archive-hint">Archive account<\/button>/);
+      expect(html).toContain('<p class="t3 field-note" id="account-archive-hint">Leaves the record form and the lists. Its records are kept.</p>');
+      expect(html.indexOf('Archive account')).toBeLessThan(html.indexOf('Delete account'));
+      expect(html).not.toMatch(/btn-danger[^>]*>Archive/);
+    });
+
+    it('explains how to archive an account that still holds money, in place of the button', () => {
+      const html = render(<AccountFormView {...editing} canArchive={false} />);
+
+      expect(html).toContain('To archive this account, bring its balance to zero first: transfer what is left, or record how it was spent.');
+      expect(html).not.toContain('Archive account</button>');
+    });
+
+    it('offers no Archive when adding, or for an account that is archived already', () => {
+      expect(render(<AccountFormView {...formProps} canArchive />)).not.toContain('Archive account');
+      expect(render(<AccountFormView {...editing} canArchive archived />)).not.toContain('archive-zone');
+    });
+
+    it('offers Archive below the message after a refused delete, and only there', () => {
+      const blocked = 'This account has records, so it cannot be deleted. Archive it instead: it keeps its records and leaves the record form.';
+      const html = render(<AccountFormView {...editing} canArchive deleteBlocked={blocked} />);
+
+      expect(html).not.toContain('archive-zone');
+      expect(html).toContain(`<p class="form-error" role="alert">${blocked}</p>`);
+      expect(html.match(/Archive account<\/button>/g)).toHaveLength(1);
+      expect(html.indexOf(blocked)).toBeLessThan(html.indexOf('Archive account</button>'));
+      expect(render(<AccountFormView {...editing} canArchive={false} deleteBlocked={blocked} />)).toContain('bring its balance to zero first');
+    });
+
+    it('disables Archive while a request runs', () => {
+      expect(render(<AccountFormView {...editing} canArchive pending />)).toMatch(/<button type="button" class="btn" disabled=""[^>]*>Archive account</);
+    });
+
+    it('makes the opening balance and date read-only for an archived account, and says why', () => {
+      const html = render(<AccountFormView {...editing} archived />);
+      // React orders attributes its own way, so each input is found by its name, then read.
+      const input = (name: string) => html.match(new RegExp(`<input [^>]*name="${name}"[^>]*>`))?.[0] ?? '';
+
+      for (const name of ['amount', 'date']) {
+        expect(input(name)).toContain('readOnly=""');
+        expect(input(name)).toContain('aria-describedby="account-opening-archived"');
+      }
+      expect(html).toContain('<p class="t3 field-note" id="account-opening-archived">Restore the account to change these.</p>');
+      expect(html).not.toContain('Use a minus sign');
+      // The name, the institution and the type can still change.
+      expect(input('name')).not.toContain('readOnly');
+      expect(render(<AccountFormView {...editing} />)).not.toContain('readOnly');
+    });
+  });
+
   it('links a field’s error to the field with aria-describedby, and marks the field invalid', () => {
     const html = render(<AccountFormView {...formProps} errors={{ name: 'Enter a name' }} />);
 
@@ -657,6 +809,26 @@ describe('AccountsCardView', () => {
     expect(html).toContain('No accounts yet.');
     expect(html).toMatch(/<a class="text-link" href="\/accounts\/new"[^>]*>Add your first account<\/a>/);
     expect(html).not.toContain('row account-row');
+  });
+
+  it('leaves archived accounts out', () => {
+    const closed = account({ name: 'Old ING', archived: true });
+
+    const html = render(<AccountsCardView {...cardProps} data={{ ...mixed, accounts: [...mixed.accounts, closed] }} />);
+
+    expect(html).not.toContain('Old ING');
+    expect(html).toContain('ING Checking');
+  });
+
+  it('says there are no active accounts when all are archived, and keeps All accounts', () => {
+    const closed = account({ name: 'Old ING', archived: true });
+
+    const html = render(<AccountsCardView {...cardProps} data={{ accounts: [closed], totals: [] }} />);
+
+    expect(html).toContain('<p class="t2">No active accounts.</p>');
+    expect(html).not.toContain('No accounts yet');
+    expect(html).not.toContain('row account-row');
+    expect(html).toContain('All accounts');
   });
 
   it('shows the loading line, and keeps the heading and link', () => {

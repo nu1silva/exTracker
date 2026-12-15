@@ -14,6 +14,8 @@ describe('messageForRecordError', () => {
       'That category no longer exists, or is not for this kind of record. Choose another.',
     ],
     ['BEFORE_OPENING_DATE', 409, "The date is on or before the account's opening date. Choose a later date."],
+    ['ACCOUNT_ARCHIVED', 409, 'That account is archived. Choose another, or restore it on the Accounts tab.'],
+    ['CATEGORY_ARCHIVED', 409, 'That category is archived. Choose another, or restore it in Settings.'],
     ['INVALID_INPUT', 400, 'Some of the details are not valid. Check them and try again.'],
   ])('says what %s means', (code, status, message) => {
     expect(messageForRecordError(apiError(status, code))).toBe(message);
@@ -40,6 +42,8 @@ describe('fieldForRecordError', () => {
     expect(fieldForRecordError(apiError(404, 'ACCOUNT_NOT_FOUND'))).toBe('accountId');
     expect(fieldForRecordError(apiError(404, 'CATEGORY_NOT_FOUND'))).toBe('categoryId');
     expect(fieldForRecordError(apiError(409, 'BEFORE_OPENING_DATE'))).toBe('date');
+    expect(fieldForRecordError(apiError(409, 'ACCOUNT_ARCHIVED'))).toBe('accountId');
+    expect(fieldForRecordError(apiError(409, 'CATEGORY_ARCHIVED'))).toBe('categoryId');
   });
 
   it('leaves every other error to the whole form', () => {
@@ -57,8 +61,14 @@ describe('isStaleChoice', () => {
     expect(isStaleChoice(apiError(409, 'BEFORE_OPENING_DATE'))).toBe(true);
   });
 
+  it('is true when an account or a category was archived, so it leaves the form once fetched again', () => {
+    expect(isStaleChoice(apiError(409, 'ACCOUNT_ARCHIVED'))).toBe(true);
+    expect(isStaleChoice(apiError(409, 'CATEGORY_ARCHIVED'))).toBe(true);
+  });
+
   it('is false for the rest', () => {
     expect(isStaleChoice(apiError(404, 'NOT_FOUND'))).toBe(false);
+    expect(isStaleChoice(new ApiRequestError(500, undefined))).toBe(false);
     expect(isStaleChoice(new Error('x'))).toBe(false);
   });
 });

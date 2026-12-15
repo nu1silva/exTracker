@@ -102,6 +102,15 @@ describe('RecordsView', () => {
     expect(html).toMatch(/type="search"[^>]*value="bol"|value="bol"[^>]*type="search"/);
   });
 
+  it('lists archived accounts after the active ones, under Archived', () => {
+    const old = { ...account(9, 'Old savings', 'EUR'), archived: true };
+    const html = view({ data: { records, accounts: [...accounts, old], categories } });
+    const select = html.slice(html.indexOf('<select'), html.indexOf('</select>'));
+    expect(select).toMatch(new RegExp(`</option><optgroup label="Archived"><option value="${old.id}">Old savings</option></optgroup>$`));
+    expect(select.indexOf('Wise USD')).toBeLessThan(select.indexOf('<optgroup'));
+    expect(view()).not.toContain('<optgroup');
+  });
+
   it('ignores an account in the address that is not in the list: it hides nothing', () => {
     const html = view({ accountId: id(999) });
     expect(html).toContain('<option value="" selected="">All accounts</option>');

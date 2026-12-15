@@ -81,6 +81,15 @@
 .ex .account-records-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .ex .account-record-row { grid-template-columns: 56px minmax(0, 1fr) auto; min-height: 56px; }
 .ex .detail-figure { font-size: 44px; overflow-wrap: anywhere; }
+/* Archived accounts: a <details> below the groups, closed until opened. The summary is a flex row,
+   which drops the browser's marker, so it draws its own chevron. Names and amounts are muted. */
+.ex .archived-summary { align-items: center; gap: 12px; min-height: 44px; padding-bottom: 0; cursor: pointer; list-style: none; }
+.ex .archived-summary::-webkit-details-marker { display: none; }
+.ex .archived-summary::before { content: ""; flex: none; width: 7px; height: 7px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); transform: rotate(-45deg); }
+.ex .archived-card[open] .archived-summary::before { transform: rotate(45deg); }
+.ex .archived-summary .group-name { flex: 1; }
+.ex .archived-card[open] .archived-summary { padding-bottom: 4px; }
+.ex .archived-row .row-name, .ex .archived-row .row-amount { color: var(--text-2); font-weight: 600; }
 .ex .empty-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 560px; }
 .ex .empty-card p { margin: 0; }
 
@@ -98,6 +107,10 @@
 .ex .amount-code { font-weight: 600; font-size: 14px; }
 .ex .drawer-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .ex .delete-zone { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--line); }
+/* Archive sits above Delete, in a zone of its own. It is not red: red is only for deleting. */
+.ex .archive-zone { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--line); }
+.ex .archive-zone + .delete-zone { margin-top: 0; }
+.ex .archive-control { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ex .delete-confirm { display: flex; flex-direction: column; gap: 12px; }
 .ex .delete-confirm p { margin: 0; }
 
