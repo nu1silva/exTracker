@@ -654,6 +654,36 @@ categories from earlier phases.
 In development, run Postgres, `pnpm db:migrate`, `pnpm dev:api` and `pnpm dev:web`, then repeat
 steps 2 to 10 on port 5173, where `StrictMode` runs effects twice.
 
+### Result of the check
+
+Run on 2026-12-15, after steps 1 to 8, in a Compose project of its own (`-p extracker-e2e`, its own
+env file, port 18080, sign-up open), so the `extracker` volume and `.env` were not used. The
+database was empty when `migrate` ran, so the first user and their accounts were made after it.
+The browser was headless Chrome, driven over the DevTools protocol by scripts that are not in the
+repository.
+
+| Item | Result |
+| --- | --- |
+| 1 | `migrate` exited 0 and six migrations are recorded. `\d records` shows the columns, the three `CHECK`s, the four keys and the four indexes. Migration `0005` was also applied over a populated phase 1.4 schema (a user, two accounts, a category) on Postgres 17: the rows and opening balances were unchanged, and a record with an income category on an expense was refused by `records_category_fk` |
+| 2 to 10 | Passed on the nginx build, and again on the dev server, where `StrictMode` runs effects twice |
+| 11 | Passed. The second tab was a sign-out request from the same tab, which ends the same session |
+| 12 | Passed, read as follows. A refresh that fails keeps the data already on screen, by design, so the error shows on a first load: the records request blocked in the browser gave "Cannot load your records" with Retry on the Latest records card and the Records tab, with the header and the Accounts card working, and Retry while still blocked kept the error. With `api` stopped, a month that was not loaded gave the same, and Retry worked once it was started. With `/api/categories` blocked, `?record=new` showed its loading line, then Retry and no form, and after unblocking the form opened with the first account by name chosen. The request was not held, as the item says |
+| 13 | Passed with curl: another user's `GET`, `PUT` and `DELETE` answered `404`, and a `POST` with the first user's account, category or both answered `404`. Writes without `Origin` answered `403`, and nothing of the first user's changed |
+| 14 | No Content-Security-Policy messages in light or dark, behind nginx's header. In dark, the swatches, amounts and text on Records, the dashboard and the drawer were readable and nothing was red except the delete buttons, judged from screenshots |
+| 15 | No horizontal scroll on Records, Accounts and the dashboard at 375 px, the drawer filled the width and the details card sat below the list |
+| 16 | Amounts are positive, `category_kind` is null exactly for transfers. Deleting the second user in Settings left no row of theirs in `users`, `records`, `accounts` or `categories`, and the first user's 10 records were untouched |
+| 17 | 219 `/api/records` requests in `docker compose logs api`, and none of the descriptions, email addresses or amounts that were typed |
+
+Nothing in the app needed a change. Two things in the scripts are worth knowing: the sign-in limit
+(`429`, "Too many attempts. Wait a minute, then try again.") stops a script that signs in more than
+a few times a minute, and on the dev server two filter changes made faster than one render, which a
+person cannot do, read the earlier parameters, because `setSearchParams` with a function uses the
+last render's.
+
+**Not verified:** any browser other than Chrome, a real phone (375 px was an emulated viewport),
+a screen reader, the person's own `.env` and data, and D21 (the date a year ahead), which is still
+a proposal the project owner has not confirmed.
+
 ## Risks
 
 - **Older records need the opening date moved first** (D2). Someone who sets up an account with
