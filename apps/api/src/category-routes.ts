@@ -124,7 +124,7 @@ export async function categoryRoutes(app: FastifyInstance, { db }: CategoryRoute
     '/api/categories/:id',
     {
       preHandler,
-      schema: { response: { 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema } },
+      schema: { response: { 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema, 409: errorJsonSchema } },
     },
     async (request, reply) => {
       const deleted = await deleteCategory(db, signedInUser(request).id, categoryId(request.params));

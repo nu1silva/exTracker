@@ -122,6 +122,7 @@ describe('POST /api/auth/delete-user', () => {
       auth_accounts: sql`select count(*)::int as n from auth_accounts where user_id in (select id from users where email = ${email})`,
       accounts: sql`select count(*)::int as n from accounts where user_id in (select id from users where email = ${email})`,
       categories: sql`select count(*)::int as n from categories where user_id in (select id from users where email = ${email})`,
+      records: sql`select count(*)::int as n from records where user_id in (select id from users where email = ${email})`,
     };
     const counts: Record<string, number> = {};
     for (const [table, query] of Object.entries(tables)) counts[table] = (await db.execute(query)).rows[0]?.n as number;
@@ -134,6 +135,23 @@ describe('POST /api/auth/delete-user', () => {
       url: '/api/accounts',
       headers: { cookie, origin: APP_URL, 'content-type': 'application/json' },
       payload: JSON.stringify({ name: 'Checking', type: 'checking', currency: 'EUR', openingBalanceMinor: 1000, openingDate: '2026-11-01' }),
+    });
+    expect(response.statusCode).toBe(201);
+    return (response.json() as { id: string }).id;
+  }
+
+  // An expense in the user's Groceries, from the suggested categories every new user has.
+  async function addRecord(app: Built['app'], cookie: string, accountId: string) {
+    const headers = { cookie, origin: APP_URL };
+    const { categories } = (await app.inject({ method: 'GET', url: '/api/categories', headers })).json() as {
+      categories: { id: string; name: string }[];
+    };
+    const categoryId = categories.find((category) => category.name === 'Groceries')?.id;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/records',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload: JSON.stringify({ kind: 'expense', date: '2026-11-24', accountId, amountMinor: 2340, categoryId }),
     });
     expect(response.statusCode).toBe(201);
   }
@@ -175,15 +193,15 @@ describe('POST /api/auth/delete-user', () => {
     expect(await userRows(db, EMAIL)).toMatchObject({ users: 1 });
   });
 
-  it('deletes the user, the sessions, the sign-in, the money accounts and the categories, and nobody else', async () => {
+  it('deletes the user, the sessions, the sign-in, the money accounts, the categories and the records, and nobody else', async () => {
     const { app, db } = await buildTestApp();
     const sam = await signUp(app, EMAIL, 'Sam');
     const alex = await signUp(app, 'alex@example.com', 'Alex');
-    await addAccount(app, sam);
-    await addAccount(app, alex);
+    await addRecord(app, sam, await addAccount(app, sam));
+    await addRecord(app, alex, await addAccount(app, alex));
     const samsOtherDevice = await secondDevice(app);
     // Every new user starts with the 24 suggested categories.
-    expect(await userRows(db, EMAIL)).toEqual({ users: 1, sessions: 2, auth_accounts: 1, accounts: 1, categories: 24 });
+    expect(await userRows(db, EMAIL)).toEqual({ users: 1, sessions: 2, auth_accounts: 1, accounts: 1, categories: 24, records: 1 });
 
     const response = await postJson(app, '/api/auth/delete-user', { password: PASSWORD }, { cookie: sam });
 
@@ -193,13 +211,14 @@ describe('POST /api/auth/delete-user', () => {
     expect(sessionCookieLine(response)).toMatch(/Max-Age=0/i);
     expect(await statusOfMe(app, sam)).toBe(401);
     expect(await statusOfMe(app, samsOtherDevice)).toBe(401);
-    expect(await userRows(db, EMAIL)).toEqual({ users: 0, sessions: 0, auth_accounts: 0, accounts: 0, categories: 0 });
+    expect(await userRows(db, EMAIL)).toEqual({ users: 0, sessions: 0, auth_accounts: 0, accounts: 0, categories: 0, records: 0 });
     expect(await userRows(db, 'alex@example.com')).toEqual({
       users: 1,
       sessions: 1,
       auth_accounts: 1,
       accounts: 1,
       categories: 24,
+      records: 1,
     });
     expect(meResponseSchema.parse((await getMe(app, alex)).json()).email).toBe('alex@example.com');
     expect((await signIn(app)).statusCode).toBe(401);

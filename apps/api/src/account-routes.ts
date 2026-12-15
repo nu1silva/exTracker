@@ -88,7 +88,7 @@ export async function accountRoutes(app: FastifyInstance, { db }: AccountRoutesO
     '/api/accounts/:id',
     {
       preHandler,
-      schema: { response: { 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema } },
+      schema: { response: { 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema, 409: errorJsonSchema } },
     },
     async (request, reply) => {
       const deleted = await deleteAccount(db, signedInUser(request).id, accountId(request.params));

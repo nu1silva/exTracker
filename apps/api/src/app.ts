@@ -14,6 +14,7 @@ import type { Config } from './config.ts';
 import type { DrizzleDb } from './db/client.ts';
 import { cleanError } from './log.ts';
 import { meRoutes } from './me-routes.ts';
+import { recordRoutes } from './record-routes.ts';
 import { toResponseSchema } from './response-schema.ts';
 import { createRequireSession } from './session.ts';
 
@@ -97,6 +98,7 @@ export function buildApp(dependencies: AppDependencies, options: FastifyServerOp
   app.register(meRoutes, { db });
   app.register(accountRoutes, { db });
   app.register(categoryRoutes, { db });
+  app.register(recordRoutes, { db });
 
   return app;
 }
