@@ -1,7 +1,8 @@
 # Phase 1.6: Archiving
 
-- **Status:** Draft, not built. Reviewed with `/review-plan` once and revised. The six questions were
-  settled by the project owner on 2026-12-15
+- **Status:** Built on `feature/archiving` (steps 1 to 8), and checked end to end on 2026-12-15 (below).
+  Reviewed with `/review-plan` once and revised before building. The six questions were settled by
+  the project owner on 2026-12-15
 - **Date:** 2026-12-15
 - **Branch:** `feature/archiving`
 
@@ -425,6 +426,46 @@ with accounts, categories and records from phase 1.5.
 15. `docker compose logs api` has no names, descriptions or amounts.
 
 In development, repeat 2, 6, 8 and 10 on port 5173, where `StrictMode` runs effects twice.
+
+### Result of the check
+
+Run on 2026-12-15, after steps 1 to 7, in a Compose project of its own (`-p extracker-e2e16`, its
+own env file, port 18086, sign-up open), so the `extracker` volume and `.env` were not used. The
+project was first built from the phase 1.5 merge (`666618c`), and two users were given four
+accounts, the suggested categories and nine records each through its API. It was then rebuilt from
+this branch over the same volume, so `migrate` met real phase 1.5 data. The browser was headless
+Chrome, driven over the DevTools protocol by scripts that are not in the repository.
+
+| Item | Result |
+| --- | --- |
+| 1 | `migrate` exited 0 and seven migrations are recorded. `\d accounts` and `\d categories` show `archived_at`. Every row of `accounts`, `categories` and `records`, `updated_at` included, read the same before and after, and `archived_at` was null on all of them. Step 1 had also applied `0006` over phase 1.5 data on a scratch Postgres 17 |
+| 2 | Passed. At €51.50 the drawer had the note; after a transfer of the rest, Archive. Archiving closed the drawer onto the account, which left the groups, the dashboard card, the record form and both transfer selects, and showed in the closed card at €0.00 with "1 account". The totals did not change, and the summary went from 4 accounts to 3 |
+| 3 | Passed. Its records show its name, the filter lists it under Archived, and an expense on it and a transfer into it open read-only with "Go to Old wallet" and no form or Delete |
+| 4 | Passed with curl: `PUT` and `DELETE` answered `409 ACCOUNT_ARCHIVED` |
+| 5 | Passed. Adding "Old wallet" was refused with the archived-account sentence on the name field. The archived account's balance and date were read-only with the note; renaming it to "Old wallet 2025" saved, and "Old wallet" could then be added (and was deleted again) |
+| 6 | Passed. Restore brought it back to the groups, Transfer and the record form, and one of its records was edited. It was archived again from item 7 |
+| 7 | Passed. Delete answered with "Archive it instead" and the Archive button in the delete zone, which archived it |
+| 8 | Passed. Transport and its subcategories left the list and the record form and showed, closed, under Archived categories. The Greenwheels record showed "Transport › Car share (archived)" selected and saved with it. The archived Transport had Restore and no Add subcategory, and Restore brought it back |
+| 9 | Passed. Archiving Car share went back to Transport's drawer, which listed it last as "Car share (archived)"; Settings showed "Transport › Car share" under Archived, Transport's row and the record form kept its other subcategory |
+| 10 | Passed. The panel named Food and its subcategories and listed active expense categories only: no Food, no subcategory of it, no archived Car share, no income. The button stayed disabled until Shopping › Home was chosen. The four records moved, one of them on the archived account, and Food and its subcategories were gone |
+| 11 | Passed with curl: the second user's archive and restore on the first user's account and category answered `404`, a merge of the first user's category `404 NOT_FOUND`, and a merge into the first user's category `404 CATEGORY_NOT_FOUND`. Without `Origin`, archive, restore and merge answered `403`. Nothing of the first user's changed |
+| 12 | No Content-Security-Policy messages in light or dark. Reading the computed colors of every element on the Accounts tab, a read-only record, Categories, a category drawer and the move panel, the only red ones were the delete buttons: "Delete category" as before and the new "Move records and delete". The console's only errors were the five `409`s the script asked for |
+| 13 | No horizontal scroll at 375 px on Accounts, an archived account's page and Categories, with the archived groups open |
+| 14 | `archived_at` was set on the archived account and on Car share, and null again on Transport after its restore. No record points at a missing category or at another user's |
+| 15 | 884 lines in `docker compose logs api`, 5 of them merges and 12 archives, and none of the names, descriptions, email addresses or amounts that were typed (the only "5150" was in two timestamps) |
+
+On the dev server (Vite on port 5173 with `StrictMode`, the API from source on Postgres 17), the same
+browser script passed items 2, 3 and 5 to 10 for a newly seeded user, without the visual items.
+The only other console error there was a `404` for `/favicon.ico`, which the dev server does not
+serve.
+
+Nothing in the app needed a change. Three things in the scripts are worth knowing: `innerText` of a
+closed `<details>` leaves out what is inside, so a script must read `textContent`; the account
+details card also lists its records, whose "Transfer" kind is not the Transfer button; and a value
+returned from the page by value cannot be a DOM node.
+
+**Not verified:** any browser other than Chrome, a real phone (375 px was an emulated viewport), a
+screen reader, and the person's own `.env` and data.
 
 ## Risks
 
