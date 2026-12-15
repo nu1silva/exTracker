@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateInputSchema } from './dates.ts';
 import { currencyCodeSchema } from './settings.ts';
 import { hasNoNul, noNulMessage } from './text.ts';
 
@@ -20,6 +21,15 @@ export const amountMinorSchema = z
   .min(-MAX_AMOUNT_MINOR, 'That amount is too large')
   .max(MAX_AMOUNT_MINOR, 'That amount is too large');
 
+/**
+ * An amount in minor units that is above zero: what a record moves. The record's kind gives the
+ * direction, so the number itself is never negative. A zero amount means nothing happened.
+ */
+export const positiveAmountMinorSchema = z
+  .int('Use a whole number of minor units')
+  .min(1, 'Enter an amount above zero')
+  .max(MAX_AMOUNT_MINOR, 'That amount is too large');
+
 export const accountNameSchema = z
   .string()
   .trim()
@@ -36,13 +46,6 @@ export const institutionSchema = z
   .nullable()
   .transform((institution) => (institution === '' ? null : institution));
 
-const isoDateMessage = 'Enter a valid date';
-
-// A `YYYY-MM-DD` string, never passed through a time zone. z.iso.date() refuses 2026-02-30, but
-// accepts 0000-01-01, which Postgres cannot store (there is no year 0), so the database would
-// answer with an error and the API with a 500.
-const openingDateInputSchema = z.iso.date(isoDateMessage).refine((date) => date >= '0001-01-01', isoDateMessage);
-
 /** What the add-account form sends. A body with any other key, such as `userId`, is refused. */
 export const createAccountInputSchema = z.strictObject({
   name: accountNameSchema,
@@ -51,7 +54,7 @@ export const createAccountInputSchema = z.strictObject({
   currency: currencyCodeSchema,
   /** The balance at the end of `openingDate`, as a bank statement shows it. */
   openingBalanceMinor: amountMinorSchema,
-  openingDate: openingDateInputSchema,
+  openingDate: isoDateInputSchema,
 });
 
 /**

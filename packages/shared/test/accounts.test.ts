@@ -8,6 +8,7 @@ import {
   accountsResponseSchema,
   amountMinorSchema,
   createAccountInputSchema,
+  positiveAmountMinorSchema,
   updateAccountInputSchema,
 } from '../src/accounts.ts';
 
@@ -57,6 +58,26 @@ describe('amountMinorSchema', () => {
   it('refuses decimals, amounts above the limit, strings and non-numbers', () => {
     for (const amount of [1.5, MAX_AMOUNT_MINOR + 1, -MAX_AMOUNT_MINOR - 1, 2 ** 53, '100', null, NaN, Infinity]) {
       expect(amountMinorSchema.safeParse(amount).success).toBe(false);
+    }
+  });
+});
+
+describe('positiveAmountMinorSchema', () => {
+  it('accepts whole numbers from 1 to the limit', () => {
+    for (const amount of [1, 2340, MAX_AMOUNT_MINOR]) expect(positiveAmountMinorSchema.parse(amount)).toBe(amount);
+  });
+
+  it('refuses zero and negative amounts, saying the amount must be above zero', () => {
+    for (const amount of [0, -1, -MAX_AMOUNT_MINOR]) {
+      expect(positiveAmountMinorSchema.safeParse(amount).error?.issues[0]?.message).toBe('Enter an amount above zero');
+    }
+  });
+
+  it('refuses decimals, amounts above the limit, strings and non-numbers', () => {
+    expect(positiveAmountMinorSchema.safeParse(1.5).error?.issues[0]?.message).toBe('Use a whole number of minor units');
+    expect(positiveAmountMinorSchema.safeParse(MAX_AMOUNT_MINOR + 1).error?.issues[0]?.message).toBe('That amount is too large');
+    for (const amount of [2 ** 53, '100', null, undefined, NaN, Infinity]) {
+      expect(positiveAmountMinorSchema.safeParse(amount).success).toBe(false);
     }
   });
 });
