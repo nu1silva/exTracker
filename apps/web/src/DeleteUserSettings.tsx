@@ -39,7 +39,7 @@ export function DeleteUserSettingsView(props: DeleteUserSettingsViewProps) {
       <div className="settings-row">
         <span className="settings-row-text">
           <span>Delete your sign-in and data</span>
-          <span className="t3">Removes your sign-in and all your accounts. This cannot be undone.</span>
+          <span className="t3">Removes your sign-in and all your accounts and categories. This cannot be undone.</span>
         </span>
         <button
           type="button"

@@ -138,10 +138,10 @@ describe('AppShell', () => {
 });
 
 describe('DashboardView', () => {
-  it("shows the user's name and the system status card", () => {
+  it("shows the user's name, and the system status is in Settings now", () => {
     const html = render(<DashboardView user={user} />);
     expect(html).toContain('Welcome, Sam de Vries');
-    expect(html).toContain('System status');
+    expect(html).not.toContain('System status');
   });
 
   it('has an Accounts card that waits for the accounts, with a link to the tab', () => {

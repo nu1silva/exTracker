@@ -9,6 +9,7 @@ import {
 import { accountRoutes } from './account-routes.ts';
 import type { Auth } from './auth.ts';
 import { authRoutes } from './auth-routes.ts';
+import { categoryRoutes } from './category-routes.ts';
 import type { Config } from './config.ts';
 import type { DrizzleDb } from './db/client.ts';
 import { cleanError } from './log.ts';
@@ -95,6 +96,7 @@ export function buildApp(dependencies: AppDependencies, options: FastifyServerOp
   app.register(authRoutes, { auth, appUrl: config.APP_URL });
   app.register(meRoutes, { db });
   app.register(accountRoutes, { db });
+  app.register(categoryRoutes, { db });
 
   return app;
 }

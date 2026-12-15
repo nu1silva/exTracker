@@ -2,6 +2,7 @@ import { APIError, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { createAuthMiddleware } from 'better-auth/api';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, deleteUserInputSchema } from '@extracker/shared';
+import { addDefaultCategories } from './categories.ts';
 import type { Config } from './config.ts';
 import type { Database, DrizzleDb } from './db/client.ts';
 import * as schema from './db/schema.ts';
@@ -16,6 +17,11 @@ export interface CreateAuthOptions {
   /** The server, the reset command and the tests pass the Drizzle adapter, from drizzleAuthAdapter(). */
   database: BetterAuthOptions['database'];
   config: AuthConfig;
+  /**
+   * Runs once for every new user, after sign-up has committed: gives them the suggested categories.
+   * The server and the tests pass one that writes with their own database. The CLI creates no users.
+   */
+  onUserCreated: (userId: string) => Promise<void>;
 }
 
 // Better Auth has its own logger with fewer levels than pino.
@@ -29,7 +35,7 @@ const betterAuthLogLevel = {
   silent: 'error',
 } as const;
 
-export function createAuth({ database, config }: CreateAuthOptions) {
+export function createAuth({ database, config, onUserCreated }: CreateAuthOptions) {
   return betterAuth({
     // Public origin of the web app, and so the only trusted origin.
     baseURL: config.APP_URL,
@@ -76,6 +82,26 @@ export function createAuth({ database, config }: CreateAuthOptions) {
         }
       }),
     },
+    databaseHooks: {
+      user: {
+        create: {
+          // Runs after sign-up's transaction commits (Better Auth 1.7.28), so our own db sees the
+          // user and PGlite's one connection is free. It must not throw: the user, the password and
+          // the session are committed already, and a throw would answer sign-up with an error and no
+          // cookie. If it fails, the person sees an empty list and can add the suggested categories.
+          after: async (user, context) => {
+            try {
+              await onUserCreated(user.id);
+            } catch (error) {
+              // Through Better Auth's logger, so writeAuthLog cleans the error first.
+              const message = 'Could not add the suggested categories';
+              if (context) context.context.logger.error(message, error);
+              else writeAuthLog('error', message, error);
+            }
+          },
+        },
+      },
+    },
     session: { modelName: 'sessions' },
     // Better Auth's "account" is a sign-in method. The name "accounts" is kept for money accounts.
     account: { modelName: 'auth_accounts' },
@@ -113,7 +139,11 @@ export function drizzleAuthAdapter(db: DrizzleDb) {
 
 /** Better Auth on Postgres, for the server and the reset command. */
 export function createDatabaseAuth(database: Database, config: AuthConfig) {
-  return createAuth({ database: drizzleAuthAdapter(database.db), config });
+  return createAuth({
+    database: drizzleAuthAdapter(database.db),
+    config,
+    onUserCreated: (userId) => addDefaultCategories(database.db, userId),
+  });
 }
 
 export type Auth = ReturnType<typeof createAuth>;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { currencyCodeSchema, localeSchema } from './settings.ts';
+import { hasNoNul, noNulMessage } from './text.ts';
 
 // There is no second factor yet, so length is the main protection. No rules about character types.
 // The API, the forms and the reset command all use these numbers.
@@ -21,7 +22,7 @@ export const userNameSchema = z
   .trim()
   .min(1, 'Enter your name')
   .max(USER_NAME_MAX_LENGTH, `Use at most ${USER_NAME_MAX_LENGTH} characters`)
-  .refine((name) => !name.includes('\u0000'), 'Remove the null character');
+  .refine(hasNoNul, noNulMessage);
 
 /** What the sign-up form sends. Better Auth checks it again on the server. */
 export const signUpInputSchema = z.object({

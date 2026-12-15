@@ -6,7 +6,8 @@ So far you can sign up, sign in and out, and keep a list of your money accounts 
 savings, wallets and cash, each with its own currency and an opening balance) on the Accounts tab
 and the dashboard. Totals are given for each currency. There are no records or budgets yet, so an
 account's balance is its opening balance. The Settings tab changes your name, base currency, number
-and date format, light or dark theme and password. Screen designs for the planned app are in
+and date format, light or dark theme and password, and keeps your categories and their
+subcategories, which nothing uses yet. Screen designs for the planned app are in
 [docs/designs/v1](docs/designs/v1/README.md).
 
 ## Layout
@@ -72,10 +73,24 @@ in the browser, so it applies on that device only.
 - **Changing the password** signs out every other device. The device you changed it on stays
   signed in. **Sign out other devices** does the same without changing the password, for a lost
   phone.
-- **Deleting a user** asks for the password. It removes the sign-in, every session and every money
-  account of that user, and cannot be undone. Someone who wants back in signs up again, which needs
+- **Deleting a user** asks for the password. It removes the sign-in, every session, every money
+  account and every category of that user, and cannot be undone. Someone who wants back in signs up again, which needs
   sign-up open (see above). If the last user is deleted, the server has no users and sign-up is
   closed: follow "Create the first user" again.
+
+### Categories
+
+Categories are kept on the Settings tab: a category (Food) and its subcategories (Groceries,
+Restaurants), each category an expense or an income. Expense categories have a color from a fixed
+palette, and the color's name is always shown beside it. A subcategory is shown in its parent's
+color. The kind of a category cannot change. Deleting a category deletes its subcategories, after a
+question that says how many.
+
+Every new user starts with a suggested set (8 categories and 16 subcategories), added when they sign
+up. Someone who signed up before categories existed, or deleted them all, sees an empty list and
+can add the same set with **Add suggested categories**. Names are unique among your categories, and
+among the subcategories of one category, ignoring case: "Other" can be under Food and under
+Shopping. Nothing uses categories yet; records will.
 
 ### Open the app at its configured address
 
@@ -153,7 +168,8 @@ If a change both drops a table and adds one, make it in two runs (drop, generate
 generate). In one run drizzle-kit asks whether the table was renamed, and without a terminal that
 question fails while drizzle-kit still exits with code 0. Check that the new SQL file exists.
 
-Money accounts are the `accounts` table (`accounts-schema.ts`). The sign-in tables (`users`,
+Money accounts are the `accounts` table (`accounts-schema.ts`) and categories are the `categories`
+table (`categories-schema.ts`). The sign-in tables (`users`,
 `sessions`, `auth_accounts`, `verifications`) are generated from Better Auth's options in
 `apps/api/src/auth.ts`:
 

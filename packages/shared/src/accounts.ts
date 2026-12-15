@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { currencyCodeSchema } from './settings.ts';
+import { hasNoNul, noNulMessage } from './text.ts';
 
 export const ACCOUNT_TYPES = ['checking', 'savings', 'wallet', 'cash', 'other'] as const;
 export const accountTypeSchema = z.enum(ACCOUNT_TYPES);
@@ -18,10 +19,6 @@ export const amountMinorSchema = z
   .int('Use a whole number of minor units')
   .min(-MAX_AMOUNT_MINOR, 'That amount is too large')
   .max(MAX_AMOUNT_MINOR, 'That amount is too large');
-
-// Postgres text cannot hold a NUL character: the insert fails, and the API would answer 500.
-const noNulMessage = 'Remove the null character';
-const hasNoNul = (text: string) => !text.includes('\u0000');
 
 export const accountNameSchema = z
   .string()

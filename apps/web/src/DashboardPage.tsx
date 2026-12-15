@@ -1,8 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
 import type { MeResponse } from '@extracker/shared';
 import { AccountsCard } from './AccountsCard.tsx';
-import { fetchHealth, healthQueryKey } from './health.ts';
-import { HealthStatus } from './HealthStatus.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
 
 export function DashboardPage() {
@@ -19,22 +16,7 @@ export function DashboardView({ user }: { user: MeResponse }) {
       </section>
       <div className="dashboard-cards">
         <AccountsCard locale={user.locale} />
-        <section className="card status-card" aria-labelledby="system-status">
-          <h2 id="system-status" className="h2">
-            System status
-          </h2>
-          <SystemStatus />
-        </section>
       </div>
     </main>
   );
-}
-
-function SystemStatus() {
-  const health = useQuery({
-    queryKey: healthQueryKey,
-    queryFn: ({ signal }) => fetchHealth(signal),
-    refetchInterval: 15_000,
-  });
-  return <HealthStatus isPending={health.isPending} error={health.error} data={health.data} />;
 }

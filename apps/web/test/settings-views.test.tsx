@@ -19,6 +19,7 @@ import {
   messageForProfileError,
   messageForSignOutOthersError,
 } from '../src/settings-errors.ts';
+import { SystemSettingsView } from '../src/SystemSettings.tsx';
 import { ThemeSettingsView } from '../src/ThemeSettings.tsx';
 
 function render(node: ReactNode) {
@@ -36,19 +37,21 @@ describe('SettingsView', () => {
     </SettingsView>,
   );
 
-  it('has the heading and a link to each of the four sections', () => {
+  it('has the heading and a link to each of the six pages, with Categories after Appearance', () => {
     expect(html).toContain('<h1 class="h1">Settings</h1>');
     expect(html).toContain('<title>Settings · exTracker</title>');
     expect(html).toMatch(/<nav class="settings-nav" aria-label="Settings sections">/);
-    for (const [id, label] of [['profile', 'Profile'], ['appearance', 'Appearance'], ['security', 'Security'], ['data', 'Your data']]) {
-      expect(html).toContain(`<a class="row" href="#${id}">${label}</a>`);
+    for (const [id, label] of [['profile', 'Profile'], ['appearance', 'Appearance'], ['categories', 'Categories'], ['security', 'Security'], ['data', 'Your data'], ['system', 'System status']]) {
+      expect(html).toMatch(new RegExp(`<a class="row"[^>]*href="/settings/${id}"[^>]*>${label}</a>`));
     }
-    expect(html.match(/<a class="row"/g)).toHaveLength(4);
+    expect(html.match(/<a class="row"/g)).toHaveLength(6);
+    expect(html.indexOf('href="/settings/appearance"')).toBeLessThan(html.indexOf('href="/settings/categories"'));
+    expect(html.indexOf('href="/settings/categories"')).toBeLessThan(html.indexOf('href="/settings/security"'));
     expect(html).toContain('<p>sections</p>');
   });
 
   it('leaves out what the app cannot do yet', () => {
-    for (const text of ['Categories', 'Currencies', 'Two-step', 'Export']) expect(html).not.toContain(text);
+    for (const text of ['Currencies', 'Two-step', 'Export']) expect(html).not.toContain(text);
   });
 
   it('uses classes and no inline style, which the Content-Security-Policy refuses', () => {
@@ -256,7 +259,7 @@ describe('DeleteUserSettingsView', () => {
     const html = render(<DeleteUserSettingsView {...props} />);
 
     expect(html).toContain('Delete your sign-in and data');
-    expect(html).toContain('Removes your sign-in and all your accounts. This cannot be undone.');
+    expect(html).toContain('Removes your sign-in and all your accounts and categories. This cannot be undone.');
     expect(html).toMatch(/<button[^>]*class="btn btn-danger"[^>]*>Delete sign-in and data<\/button>/);
     expect(html).not.toContain('Delete account');
     expect(html).not.toContain('<form');
@@ -343,5 +346,14 @@ describe('the messages for the password actions', () => {
     expect(message(new TypeError('Failed to fetch'))).toBe('Cannot reach exTracker. Check your connection and try again.');
     expect(message(auth(500, 'SOMETHING_NEW'))).toBe('Something went wrong. Try again.');
     expect(message(new Error('boom'))).toBe('Something went wrong. Try again.');
+  });
+});
+
+describe('SystemSettingsView', () => {
+  it('is the System status section with the API and database', () => {
+    const html = render(<SystemSettingsView isPending={false} error={null} data={{ status: 'ok', database: 'up' }} />);
+    expect(html).toMatch(/<section id="system" class="card settings-card status-card" aria-labelledby="system-title">/);
+    expect(html).toContain('<h2 id="system-title" class="h2">System status</h2>');
+    expect(html).toContain('<dt>Database</dt><dd>up</dd>');
   });
 });

@@ -1,6 +1,6 @@
 # Phase 1.3: Settings
 
-- **Status:** Built, not yet merged. Steps 1 to 8 are done; see "Notes from building it". The four open questions were settled by the project owner on 2026-12-04
+- **Status:** Built and merged (PR #18, 2026-12-04). Steps 1 to 8 are done; see "Notes from building it". The four open questions were settled by the project owner on 2026-12-04
 - **Date:** 2026-12-04
 - **Branch:** `feature/settings`
 

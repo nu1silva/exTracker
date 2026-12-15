@@ -3,6 +3,14 @@ import { ApiRequestError, UnauthorizedError } from '../src/api.ts';
 import { sendJson } from '../src/api.ts';
 import { accountsQuery, createAccount, deleteAccount, fetchAccounts, updateAccount } from '../src/accounts.ts';
 import { fetchAuthOptions } from '../src/auth-options.ts';
+import {
+  addDefaultCategories,
+  categoriesQuery,
+  createCategory,
+  deleteCategory,
+  fetchCategories,
+  updateCategory,
+} from '../src/categories.ts';
 import { fetchMe, updateMe } from '../src/me.ts';
 
 const respond = (status: number, body: unknown) => async () =>
@@ -256,5 +264,124 @@ describe('sendJson', () => {
 
     expect(calls[0]?.init).not.toHaveProperty('credentials');
     expect(calls[0]?.init).not.toHaveProperty('mode');
+  });
+});
+
+const category = {
+  id: '7a1d2c3b-4a59-4e6f-8d7c-0a1b2c3d4e5f',
+  parentId: null,
+  name: 'Food',
+  kind: 'expense',
+  color: 'orange',
+};
+
+describe('fetchCategories', () => {
+  it('parses the list', async () => {
+    const body = { categories: [category] };
+    await expect(fetchCategories(undefined, respond(200, body))).resolves.toEqual(body);
+  });
+
+  it('throws UnauthorizedError for a 401', async () => {
+    await expect(fetchCategories(undefined, respond(401, apiError('UNAUTHORIZED')))).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it('refuses a body that does not match the shared schema', async () => {
+    await expect(fetchCategories(undefined, respond(200, { categories: [{ ...category, color: 'red' }] }))).rejects.toThrow();
+  });
+});
+
+describe('categoriesQuery retry', () => {
+  const retry = categoriesQuery.retry as (failureCount: number, error: Error) => boolean;
+
+  it('never retries a 401, and retries any other error once', () => {
+    expect(retry(0, new UnauthorizedError())).toBe(false);
+    expect(retry(0, new Error('down'))).toBe(true);
+    expect(retry(1, new Error('down'))).toBe(false);
+  });
+});
+
+describe('createCategory', () => {
+  it('sends a JSON POST to /api/categories and parses the 201', async () => {
+    const input = { name: 'Food', kind: 'expense', color: 'orange' } as const;
+    const { calls, fetchImpl } = recording(201, category);
+
+    await expect(createCategory(input, fetchImpl)).resolves.toEqual(category);
+
+    expect(calls[0]?.url).toBe('/api/categories');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBe('application/json');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(input);
+  });
+
+  it('comes back as an ApiRequestError with the API’s code, and a 401 as UnauthorizedError', async () => {
+    const input = { name: 'Food', kind: 'expense', color: 'orange' } as const;
+    const taken = await createCategory(input, recording(409, apiError('CATEGORY_NAME_TAKEN')).fetchImpl).catch((e: unknown) => e);
+
+    expect(taken).toBeInstanceOf(ApiRequestError);
+    expect(taken).toMatchObject({ status: 409, body: { code: 'CATEGORY_NAME_TAKEN' } });
+    await expect(createCategory(input, recording(401, apiError('UNAUTHORIZED')).fetchImpl)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it('refuses an answer that does not match the shared schema', async () => {
+    const input = { name: 'Food', kind: 'expense', color: 'orange' } as const;
+    await expect(createCategory(input, recording(201, { ...category, id: 'x' }).fetchImpl)).rejects.toThrow();
+  });
+});
+
+describe('updateCategory', () => {
+  it('sends a JSON PATCH to the category’s path', async () => {
+    const { calls, fetchImpl } = recording(200, { ...category, name: 'Meals' });
+
+    await expect(updateCategory(category.id, { name: 'Meals' }, fetchImpl)).resolves.toMatchObject({ name: 'Meals' });
+
+    expect(calls[0]?.url).toBe(`/api/categories/${category.id}`);
+    expect(calls[0]?.init.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ name: 'Meals' });
+  });
+
+  it('comes back as a 404 ApiRequestError for a category that is gone', async () => {
+    await expect(updateCategory(category.id, { name: 'x' }, recording(404, apiError('NOT_FOUND')).fetchImpl)).rejects.toMatchObject({
+      status: 404,
+      body: { code: 'NOT_FOUND' },
+    });
+  });
+});
+
+describe('deleteCategory', () => {
+  it('sends a DELETE with no body and no content-type, and accepts the 204', async () => {
+    const { calls, fetchImpl } = recording(204);
+
+    await expect(deleteCategory(category.id, fetchImpl)).resolves.toBeUndefined();
+
+    expect(calls[0]?.url).toBe(`/api/categories/${category.id}`);
+    expect(calls[0]?.init.method).toBe('DELETE');
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBeNull();
+  });
+
+  it('throws UnauthorizedError for a 401, and ApiRequestError for a 404', async () => {
+    await expect(deleteCategory(category.id, recording(401, apiError('UNAUTHORIZED')).fetchImpl)).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(deleteCategory(category.id, recording(404, apiError('NOT_FOUND')).fetchImpl)).rejects.toBeInstanceOf(ApiRequestError);
+  });
+});
+
+describe('addDefaultCategories', () => {
+  it('sends a POST with no body and no content-type, and parses the whole list', async () => {
+    const body = { categories: [category] };
+    const { calls, fetchImpl } = recording(201, body);
+
+    await expect(addDefaultCategories(fetchImpl)).resolves.toEqual(body);
+
+    expect(calls[0]?.url).toBe('/api/categories/defaults');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBeNull();
+  });
+
+  it('comes back as a 409 ApiRequestError when a suggested name is taken', async () => {
+    await expect(addDefaultCategories(recording(409, apiError('CATEGORY_NAME_TAKEN')).fetchImpl)).rejects.toMatchObject({
+      status: 409,
+      body: { code: 'CATEGORY_NAME_TAKEN' },
+    });
   });
 });
