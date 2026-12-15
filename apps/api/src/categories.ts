@@ -10,6 +10,7 @@ import {
 } from '@extracker/shared';
 import type { DrizzleDb } from './db/client.ts';
 import { categories } from './db/schema.ts';
+import { constraintOf } from './db-error.ts';
 import { httpError } from './http-error.ts';
 
 // Every query that touches `categories` is here. Each one puts `user_id = $user` in the same
@@ -27,14 +28,6 @@ const columns = {
 // The CHECKs on the table keep `kind` and `color` to the shared lists.
 function toCategory(row: Omit<Category, 'kind' | 'color'> & { kind: string; color: string | null }): Category {
   return { ...row, kind: row.kind as CategoryKind, color: row.color as CategoryColor | null };
-}
-
-// Drizzle wraps the Postgres error in `cause`. Read the code and the constraint from it, never
-// with instanceof: the class differs between node-postgres and PGlite. Relying on the unique
-// indexes and not on a lookup first stays correct when two requests arrive together.
-function constraintOf(error: unknown) {
-  const cause = (error as { cause?: { code?: string; constraint?: string } }).cause;
-  return { code: cause?.code, constraint: cause?.constraint };
 }
 
 /** The 409 for a name that is taken, worded by which index refused it. Anything else is not ours to explain. */
@@ -143,13 +136,24 @@ export async function updateCategory(
   }
 }
 
-/** Whether a category was deleted. Its subcategories go with it, by the table's cascade. */
+/**
+ * Whether a category was deleted. Its subcategories go with it, by the table's cascade, and a
+ * record that uses the category or one of them stops the whole delete: 409 CATEGORY_HAS_RECORDS.
+ */
 export async function deleteCategory(db: DrizzleDb, userId: string, id: string): Promise<boolean> {
-  const deleted = await db
-    .delete(categories)
-    .where(and(eq(categories.id, id), eq(categories.userId, userId)))
-    .returning({ id: categories.id });
-  return deleted.length > 0;
+  try {
+    const deleted = await db
+      .delete(categories)
+      .where(and(eq(categories.id, id), eq(categories.userId, userId)))
+      .returning({ id: categories.id });
+    return deleted.length > 0;
+  } catch (error) {
+    const { code, constraint } = constraintOf(error);
+    if (code === '23503' && constraint === 'records_category_fk') {
+      throw httpError(409, 'CATEGORY_HAS_RECORDS', 'This category or one of its subcategories has records.');
+    }
+    throw error;
+  }
 }
 
 /**

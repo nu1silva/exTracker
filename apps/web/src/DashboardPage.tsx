@@ -1,5 +1,6 @@
 import type { MeResponse } from '@extracker/shared';
 import { AccountsCard } from './AccountsCard.tsx';
+import { LatestRecordsCard } from './LatestRecordsCard.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
 
 export function DashboardPage() {
@@ -16,6 +17,7 @@ export function DashboardView({ user }: { user: MeResponse }) {
       </section>
       <div className="dashboard-cards">
         <AccountsCard locale={user.locale} />
+        <LatestRecordsCard locale={user.locale} />
       </div>
     </main>
   );

@@ -9,3 +9,6 @@ export * from './accounts-schema.ts';
 
 // What the user calls the places their money goes: categories and their subcategories.
 export * from './categories-schema.ts';
+
+// What happens to that money: expenses, incomes, refunds and transfers between a user's accounts.
+export * from './records-schema.ts';

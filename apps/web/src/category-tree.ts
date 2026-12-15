@@ -69,3 +69,12 @@ export function colorClass(category: Category, parent?: Category): string {
   const top = parent ?? category;
   return top.kind === 'income' || !top.color ? 'category-income' : `category-${top.color}`;
 }
+
+/**
+ * How a category is named wherever it stands alone: "Food", and for a subcategory "Food › Groceries".
+ * A subcategory is never shown by its name alone, because "Other" can be under Food and under
+ * Shopping.
+ */
+export function categoryLabel(category: Category, parent?: Category): string {
+  return parent ? `${parent.name} › ${category.name}` : category.name;
+}

@@ -12,7 +12,7 @@ import {
 import { FormError } from './auth-page.tsx';
 import { categoriesQueryKey, createCategory, deleteCategory, updateCategory } from './categories.ts';
 import { editCategoryPath, newSubcategoryPath, categoriesPath } from './category-paths.ts';
-import { isCategoryNameTaken, messageForCategoryError } from './category-errors.ts';
+import { isCategoryInUse, isCategoryNameTaken, messageForCategoryError } from './category-errors.ts';
 import {
   CATEGORY_FORM_FIELDS,
   emptyCategoryForm,
@@ -40,6 +40,8 @@ export interface CategoryFormViewProps {
   serverError: string | null;
   pending: boolean;
   confirmingDelete: boolean;
+  /** Why the category cannot be deleted, shown where the delete question was. */
+  deleteBlocked?: string | null | undefined;
   onChange: (field: CategoryFormField, value: string) => void;
   onSubmit: () => void;
   onClose: () => void;
@@ -207,7 +209,11 @@ export function CategoryFormView(props: CategoryFormViewProps) {
 
       {editing && (
         <div className="delete-zone">
-          {confirmingDelete ? (
+          {props.deleteBlocked ? (
+            <p className="form-error" role="alert">
+              {props.deleteBlocked}
+            </p>
+          ) : confirmingDelete ? (
             <div role="group" aria-label={`Delete this ${noun}`} className="delete-confirm">
               <p>{deleteQuestion(category?.name ?? `this ${noun}`, subcategories.length)}</p>
               <div className="drawer-actions">
@@ -261,6 +267,7 @@ export function CategoryFormDrawer({ mode, categories, category, parent: addingT
   const [errors, setErrors] = useState<CategoryFormErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteBlocked, setDeleteBlocked] = useState<string | null>(null);
 
   const backTo = parent ? editCategoryPath(parent.id) : categoriesPath;
 
@@ -296,6 +303,11 @@ export function CategoryFormDrawer({ mode, categories, category, parent: addingT
     if (isCategoryNameTaken(error)) {
       focusFirstError.current = true;
       setErrors({ name: messageForCategoryError(error, parent?.name) });
+      return;
+    }
+    // Records use the category or one of its subcategories. Nothing is out of date.
+    if (isCategoryInUse(error)) {
+      setDeleteBlocked(messageForCategoryError(error));
       return;
     }
     // The category is gone, so the list is out of date too. The page leaves the dead address.
@@ -357,6 +369,7 @@ export function CategoryFormDrawer({ mode, categories, category, parent: addingT
         serverError={serverError}
         pending={create.isPending || update.isPending || remove.isPending}
         confirmingDelete={confirmingDelete}
+        deleteBlocked={deleteBlocked}
         onChange={(field, value) => {
           setValues((current) => ({ ...current, [field]: value }));
           setErrors((current) => (current[field] === undefined ? current : { ...current, [field]: undefined }));

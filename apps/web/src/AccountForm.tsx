@@ -13,8 +13,7 @@ import { createAccount, deleteAccount, updateAccount, accountsQueryKey } from '.
 import {
   ACCOUNT_FORM_FIELDS,
   currencyOptions,
-  emptyAccountForm,
-  formFromAccount,
+  initialAccountForm,
   validateAccountForm,
   type AccountFormErrors,
   type AccountFormField,
@@ -22,10 +21,10 @@ import {
   type CurrencyOption,
 } from './account-form.ts';
 import { institutionNames } from './account-groups.ts';
-import { isNameTaken, messageForAccountError } from './account-errors.ts';
+import { isAccountInUse, isNameTaken, isRecordsBeforeOpeningDate, messageForAccountError } from './account-errors.ts';
 import { accountTypeLabel } from './account-types.ts';
 import { FormError } from './auth-page.tsx';
-import { formatDate, todayIsoDate } from './dates.ts';
+import { formatDate } from './dates.ts';
 import { formatMoney, parseAmount } from './money.ts';
 
 export interface AccountFormViewProps {
@@ -41,7 +40,11 @@ export interface AccountFormViewProps {
   institutions: string[];
   /** The account being edited, for the delete question. */
   accountName?: string | undefined;
+  /** The opening date the account has now, so a date moved earlier can say what to change with it. */
+  savedDate?: string | undefined;
   confirmingDelete: boolean;
+  /** Why the account cannot be deleted, shown where the delete question was. */
+  deleteBlocked?: string | null | undefined;
   onChange: (field: AccountFormField, value: string) => void;
   onSubmit: () => void;
   onClose: () => void;
@@ -50,12 +53,12 @@ export interface AccountFormViewProps {
   onDeleteCancel: () => void;
 }
 
-const dateHint = 'The balance at the end of this day, as your bank shows it';
+const dateHint = 'The balance at the end of this day, as your bank shows it. Records start the day after.';
 const currencyHint = "The currency can't be changed. Delete this account and add it again instead.";
 
 /** The ids that describe a field: its hint, and its error when it has one. */
-function describedBy(field: AccountFormField, hint: boolean, error: string | undefined): string | undefined {
-  const ids = [hint ? `account-${field}-hint` : '', error ? `account-${field}-error` : ''].filter(Boolean);
+function describedBy(field: AccountFormField, hint: boolean, error: string | undefined, extra?: string): string | undefined {
+  const ids = [hint ? `account-${field}-hint` : '', extra ?? '', error ? `account-${field}-error` : ''].filter(Boolean);
   return ids.length > 0 ? ids.join(' ') : undefined;
 }
 
@@ -84,6 +87,9 @@ export function AccountFormView(props: AccountFormViewProps) {
   // What will be saved, shown while typing, so a separator read the other way round is seen early.
   const amountPreview = amount.ok ? `Saved as ${formatMoney(amount.minor, values.currency, locale)}` : '';
   const datePreview = /^\d{4}-\d{2}-\d{2}$/.test(values.date) ? formatDate(values.date, locale) : '';
+  // Records are counted after the opening date (D2). A date moved earlier with the same balance
+  // would count the records between the two dates twice, so the form says what to change with it.
+  const movedEarlier = editing && props.savedDate !== undefined && datePreview !== '' && values.date < props.savedDate;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -222,11 +228,17 @@ export function AccountFormView(props: AccountFormViewProps) {
             value={values.date}
             required
             aria-invalid={errors.date ? true : undefined}
-            aria-describedby={describedBy('date', true, errors.date)}
+            aria-describedby={describedBy('date', true, errors.date, movedEarlier ? 'account-date-earlier' : undefined)}
             onChange={(event) => props.onChange('date', event.target.value)}
           />
         </label>
         <FieldNote id="account-date-hint">{dateHint}</FieldNote>
+        {movedEarlier && props.savedDate !== undefined && (
+          <FieldNote id="account-date-earlier">
+            Also change the opening balance to your balance at the end of this day. Otherwise records you add
+            before {formatDate(props.savedDate, locale)} count twice.
+          </FieldNote>
+        )}
         <p className="t3 tnum field-note" aria-live="polite">
           {datePreview}
         </p>
@@ -244,7 +256,11 @@ export function AccountFormView(props: AccountFormViewProps) {
 
       {editing && (
         <div className="delete-zone">
-          {confirmingDelete ? (
+          {props.deleteBlocked ? (
+            <p className="form-error" role="alert">
+              {props.deleteBlocked}
+            </p>
+          ) : confirmingDelete ? (
             <div role="group" aria-label="Delete this account" className="delete-confirm">
               <p>
                 Delete <strong>{props.accountName ?? 'this account'}</strong>? This cannot be undone.
@@ -289,11 +305,12 @@ export function AccountFormDrawer({ mode, user, accounts, account }: AccountForm
   const focusFirstError = useRef(false);
 
   const [values, setValues] = useState<AccountFormValues>(() =>
-    account ? formFromAccount(account, user.locale) : emptyAccountForm(user.baseCurrency, todayIsoDate()),
+    initialAccountForm(account, user),
   );
   const [errors, setErrors] = useState<AccountFormErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteBlocked, setDeleteBlocked] = useState<string | null>(null);
 
   const currencies = useMemo(() => currencyOptions(user.baseCurrency, user.locale), [user.baseCurrency, user.locale]);
   const institutions = useMemo(() => institutionNames(accounts, user.locale), [accounts, user.locale]);
@@ -334,6 +351,17 @@ export function AccountFormDrawer({ mode, user, accounts, account }: AccountForm
     if (isNameTaken(error)) {
       focusFirstError.current = true;
       setErrors({ name: messageForAccountError(error) });
+      return;
+    }
+    // The account has a record on or before the new date: the date field is where to fix it.
+    if (isRecordsBeforeOpeningDate(error)) {
+      focusFirstError.current = true;
+      setErrors({ date: messageForAccountError(error) });
+      return;
+    }
+    // Records use the account. Nothing is out of date, so no refresh, and no dead address.
+    if (isAccountInUse(error)) {
+      setDeleteBlocked(messageForAccountError(error));
       return;
     }
     // The account is gone, so the list is out of date too. The page leaves the dead address.
@@ -387,7 +415,9 @@ export function AccountFormDrawer({ mode, user, accounts, account }: AccountForm
         currencies={currencies}
         institutions={institutions}
         accountName={account?.name}
+        savedDate={account?.openingDate}
         confirmingDelete={confirmingDelete}
+        deleteBlocked={deleteBlocked}
         onChange={(field, value) => {
           setValues((current) => ({ ...current, [field]: value }));
           setErrors((current) => (current[field] === undefined ? current : { ...current, [field]: undefined }));

@@ -4,11 +4,12 @@ An open-source personal expense tracker, built to be multi-user.
 
 So far you can sign up, sign in and out, and keep a list of your money accounts (bank accounts,
 savings, wallets and cash, each with its own currency and an opening balance) on the Accounts tab
-and the dashboard. Totals are given for each currency. There are no records or budgets yet, so an
-account's balance is its opening balance. The Settings tab changes your name, base currency, number
-and date format, light or dark theme and password, and keeps your categories and their
-subcategories, which nothing uses yet. Screen designs for the planned app are in
-[docs/designs/v1](docs/designs/v1/README.md).
+and the dashboard. Totals are given for each currency. You can record what happens to your money:
+expenses, income, refunds and transfers between your accounts. The Records tab lists one month at a
+time, and an account's balance is its opening balance plus its records. There are no budgets yet.
+The Settings tab changes your name, base currency, number and date format, light or dark theme and
+password, and keeps your categories and their subcategories, which records use. Screen designs for
+the planned app are in [docs/designs/v1](docs/designs/v1/README.md).
 
 ## Layout
 
@@ -74,8 +75,8 @@ in the browser, so it applies on that device only.
   signed in. **Sign out other devices** does the same without changing the password, for a lost
   phone.
 - **Deleting a user** asks for the password. It removes the sign-in, every session, every money
-  account and every category of that user, and cannot be undone. Someone who wants back in signs up again, which needs
-  sign-up open (see above). If the last user is deleted, the server has no users and sign-up is
+  account, every category and every record of that user, and cannot be undone. Someone who wants
+  back in signs up again, which needs sign-up open (see above). If the last user is deleted, the server has no users and sign-up is
   closed: follow "Create the first user" again.
 
 ### Categories
@@ -90,7 +91,30 @@ Every new user starts with a suggested set (8 categories and 16 subcategories), 
 up. Someone who signed up before categories existed, or deleted them all, sees an empty list and
 can add the same set with **Add suggested categories**. Names are unique among your categories, and
 among the subcategories of one category, ignoring case: "Other" can be under Food and under
-Shopping. Nothing uses categories yet; records will.
+Shopping. Every expense, income and refund has a category, and a category with records cannot be
+deleted yet.
+
+### Records
+
+Add a record with **Add record** in the header, on any page, or with **Transfer** on an account. A
+record is an expense, an income, a refund or a transfer. It has an account, an amount in that
+account's currency, a date, a category (not for a transfer) and an optional description. A transfer
+moves money between two of your accounts; between accounts in different currencies you also enter
+the amount that arrived, and the app shows the rate you got.
+
+- **A record's date is after its account's opening date.** The opening balance is the balance at the
+  end of that day, so a record on or before it would count twice. A new account's "Balance on"
+  starts as yesterday. To enter older records, first move the account's opening date back to an
+  earlier day, and change its opening balance to your balance at the end of that day. An opening
+  date cannot move to or past a record the account already has.
+- **A record can be dated ahead**, up to a year after today, such as rent paid in advance. It counts
+  in the balance at once. The dashboard's Latest records card shows the last 30 days up to today, so
+  it waits for its day.
+- **An account or a category with records cannot be deleted yet.** Delete its records first. A
+  transfer counts for both of its accounts.
+- **The Records tab** shows one month, chosen with Previous and Next. The month, the account and
+  the kind of record are in the address, so Back works and links to a filtered list can be shared;
+  the text typed in the search box stays in the browser and is never sent or put in the address.
 
 ### Open the app at its configured address
 
@@ -168,8 +192,8 @@ If a change both drops a table and adds one, make it in two runs (drop, generate
 generate). In one run drizzle-kit asks whether the table was renamed, and without a terminal that
 question fails while drizzle-kit still exits with code 0. Check that the new SQL file exists.
 
-Money accounts are the `accounts` table (`accounts-schema.ts`) and categories are the `categories`
-table (`categories-schema.ts`). The sign-in tables (`users`,
+Money accounts are the `accounts` table (`accounts-schema.ts`), categories are the `categories`
+table (`categories-schema.ts`) and records are the `records` table (`records-schema.ts`). The sign-in tables (`users`,
 `sessions`, `auth_accounts`, `verifications`) are generated from Better Auth's options in
 `apps/api/src/auth.ts`:
 

@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router';
 import { AccountsPage } from './AccountsPage.tsx';
 import { DashboardPage } from './DashboardPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
+import { RecordsPage } from './RecordsPage.tsx';
 import { RequireUser } from './RequireUser.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import { SignupPage } from './SignupPage.tsx';
@@ -18,6 +19,9 @@ export function App() {
         <Route path="accounts/new" element={<AccountsPage drawer="add" />} />
         <Route path="accounts/:id" element={<AccountsPage />} />
         <Route path="accounts/:id/edit" element={<AccountsPage drawer="edit" />} />
+        {/* The record form is a drawer over any page, opened by search parameters (RecordForm.tsx). */}
+        <Route path="records" element={<RecordsPage />} />
+        <Route path="records/:id" element={<RecordsPage />} />
         {/* Each section of Settings is a page. The category drawers are over Categories. */}
         <Route path="settings" element={<Navigate to="/settings/profile" replace />} />
         <Route path="settings/profile" element={<SettingsPage section="profile" />} />

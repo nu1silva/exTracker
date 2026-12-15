@@ -47,27 +47,27 @@ export async function fetchJson<T>(
 }
 
 /**
- * Sends a POST, PATCH or DELETE and parses the answer with a shared schema, or with no schema
+ * Sends a POST, PUT, PATCH or DELETE and parses the answer with a shared schema, or with no schema
  * when the answer has no body (a 204). `content-type` is sent only when there is a body: the API
  * refuses an empty body labelled JSON. Same-origin writes carry `Origin` on their own, which is
  * what the API's origin check reads. A 401 throws UnauthorizedError.
  */
 export function sendJson<T>(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body: unknown,
   schema: Schema<T>,
   fetchImpl?: typeof fetch,
 ): Promise<T>;
 export function sendJson(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body: unknown,
   schema: undefined,
   fetchImpl?: typeof fetch,
 ): Promise<void>;
 export async function sendJson<T>(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body: unknown,
   schema: Schema<T> | undefined,

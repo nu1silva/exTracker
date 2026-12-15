@@ -9,7 +9,7 @@ import {
   type CreateAccountInput,
 } from '@extracker/shared';
 import { createAccount, listAccounts, totalsByCurrency } from '../src/accounts.ts';
-import { accounts, users } from '../src/db/schema.ts';
+import { accounts, categories, records, users } from '../src/db/schema.ts';
 import { APP_URL, buildTestApp, captureOutput, createTestDatabase, signUp } from './support.ts';
 
 type Built = Awaited<ReturnType<typeof buildTestApp>>;
@@ -294,14 +294,33 @@ describe('GET /api/accounts', () => {
 describe('amounts from node-postgres', () => {
   // node-postgres returns bigint as text and PGlite as a number, so the routes' tests alone would
   // not notice a balance that stays text: its sum becomes "0214000-9999…" and GET answers 500.
-  // This database gives bigint as text, as production does (the parser for type 20).
-  it('are numbers in the list and in the totals', async () => {
+  // This database gives bigint as text, as production does (the parser for type 20). The sums over
+  // records are numeric, which both drivers return as text (checked), so they need mapWith(Number)
+  // as well. Fastify's serializer would turn "375570" into 375570, so only a direct test sees it.
+  it('are numbers in the list and in the totals, with a record of each kind', async () => {
     const { client, db } = await createTestDatabase(undefined, { parsers: { 20: (value: string) => value } });
     onTestFinished(() => client.close());
     const [user] = await db.insert(users).values({ name: 'Sam', email: 'sam@example.com' }).returning({ id: users.id });
     if (!user) throw new Error('no user');
     await createAccount(db, user.id, { ...ING, name: 'One', openingBalanceMinor: 214000 });
-    await createAccount(db, user.id, { ...ING, name: 'Two', openingBalanceMinor: -MAX_AMOUNT_MINOR });
+    const two = await createAccount(db, user.id, { ...ING, name: 'Two', openingBalanceMinor: -MAX_AMOUNT_MINOR });
+    const one = (await listAccounts(db, user.id)).find((row) => row.name === 'One');
+    if (!one) throw new Error('no account');
+    const [expenseCategory, incomeCategory] = await db
+      .insert(categories)
+      .values([
+        { userId: user.id, kind: 'expense', name: 'Food', color: 'orange' },
+        { userId: user.id, kind: 'income', name: 'Pay' },
+      ])
+      .returning({ id: categories.id });
+    if (!expenseCategory || !incomeCategory) throw new Error('no categories');
+    const base = { userId: user.id, date: '2026-11-24', accountId: one.id };
+    await db.insert(records).values([
+      { ...base, kind: 'expense', amountMinor: 2340, categoryId: expenseCategory.id, categoryKind: 'expense' },
+      { ...base, kind: 'income', amountMinor: 100000, categoryId: incomeCategory.id, categoryKind: 'income' },
+      { ...base, kind: 'refund', amountMinor: 500, categoryId: expenseCategory.id, categoryKind: 'expense' },
+      { ...base, kind: 'transfer', amountMinor: 50000, toAccountId: two.id, toAmountMinor: 53820 },
+    ]);
 
     const rows = await listAccounts(db, user.id);
 
@@ -309,7 +328,9 @@ describe('amounts from node-postgres', () => {
       ['number', 'number'],
       ['number', 'number'],
     ]);
-    expect(totalsByCurrency(rows, 'EUR')).toEqual([{ currency: 'EUR', balanceMinor: 214000 - MAX_AMOUNT_MINOR }]);
+    // One: 214000 - 2340 + 100000 + 500 - 50000. Two: the amount received, in its own currency.
+    expect(rows.map((row) => row.balanceMinor)).toEqual([262160, -MAX_AMOUNT_MINOR + 53820]);
+    expect(totalsByCurrency(rows, 'EUR')).toEqual([{ currency: 'EUR', balanceMinor: 262160 - MAX_AMOUNT_MINOR + 53820 }]);
   });
 });
 

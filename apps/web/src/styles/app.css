@@ -74,6 +74,12 @@
 .ex .detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .ex .detail-title { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ex .detail-title p, .ex .account-detail > p { margin: 0; }
+.ex .detail-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+/* This month's records in an account's details. */
+.ex .account-records { display: flex; flex-direction: column; gap: 10px; }
+.ex .account-records p { margin: 0; }
+.ex .account-records-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.ex .account-record-row { grid-template-columns: 56px minmax(0, 1fr) auto; min-height: 56px; }
 .ex .detail-figure { font-size: 44px; overflow-wrap: anywhere; }
 .ex .empty-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 560px; }
 .ex .empty-card p { margin: 0; }
@@ -95,11 +101,54 @@
 .ex .delete-confirm { display: flex; flex-direction: column; gap: 12px; }
 .ex .delete-confirm p { margin: 0; }
 
+/* The record form, from docs/designs/v1/parts/record-form.js, which draws these with inline styles.
+   The kinds are the design's segmented control in four equal columns. */
+.ex .record-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ex .record-kinds button { padding: 0 4px; }
+.ex .record-amount-box { display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; border-radius: 14px; background: var(--ground); }
+.ex .record-amount-row { display: flex; align-items: baseline; gap: 10px; }
+.ex .record-amount { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; font-size: 48px; outline-offset: 6px; }
+.ex .record-currency { font-size: 20px; font-weight: 600; color: var(--text-3); }
+.ex .record-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 16px; }
+
+/* The Records tab, from docs/designs/v1/records.html, which draws these with inline styles. A
+   transfer's swatch uses --out and always has the word Transfer beside it. */
+.ex .record-transfer { --category: var(--out); }
+.ex .records-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
+.ex .month-nav { display: flex; align-items: center; gap: 4px; }
+.ex .month-label { min-width: 140px; text-align: center; font-weight: 650; }
+.ex .records-account { flex: 0 1 220px; }
+.ex .records-search { flex: 1 1 220px; }
+.ex .records-layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.ex .records-list { flex: 999 1 620px; display: flex; flex-direction: column; gap: 22px; }
+.ex .record-day { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.ex .record-day .h2 { font-size: 14px; }
+.ex .record-row { grid-template-columns: 10px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 120px; gap: 14px; }
+.ex .record-title { font-weight: 600; }
+.ex .record-amount-text { font-weight: 650; }
+.ex .records-none { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px 0; }
+.ex .record-details { flex: 1 1 360px; display: flex; flex-direction: column; gap: 22px; }
+.ex .record-details-head { display: flex; flex-direction: column; gap: 6px; }
+.ex .record-details-title { font-size: 20px; overflow-wrap: anywhere; }
+.ex .record-details-amount { font-size: 38px; overflow-wrap: anywhere; }
+.ex .record-facts { margin: 0; display: flex; flex-direction: column; }
+.ex .record-fact { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ex .record-fact dd { margin: 0; font-weight: 550; }
+.ex .record-fact-value { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+  .ex .record-row { grid-template-columns: 10px minmax(0, 1fr) auto; row-gap: 0; padding-top: 8px; padding-bottom: 8px; }
+  .ex .record-row > :nth-child(3) { grid-column: 2; grid-row: 2; }
+  .ex .record-row > :nth-child(4) { display: none; }
+  .ex .record-row > :nth-child(5) { grid-column: 3; grid-row: 1; }
+  .ex .record-details-amount { font-size: 32px; }
+}
+
 /* Dashboard cards */
 .ex .dashboard-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 24px; align-items: start; }
 .ex .accounts-card { display: flex; flex-direction: column; gap: 10px; }
 .ex .accounts-card p { margin: 0; }
 .ex .accounts-card .account-row { min-height: 56px; }
+.ex .latest-row { grid-template-columns: 10px minmax(0, 1fr) auto; min-height: 56px; }
 .ex .card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ex .card-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .ex .card-rows { display: flex; flex-direction: column; }
