@@ -161,9 +161,13 @@ Constraints, all named, so the API can map errors by name:
   in the same range. The number is `MAX_AMOUNT_MINOR`, written out for the same reason, with a test.
 - `records_shape_check`: for a transfer, no category and no category kind, a second account that is
   not the first, and an amount received; for the other kinds, a category, no second account, no
-  amount received, and `category_kind = case when kind = 'income' then 'income' else 'expense' end`.
-  Checked on both databases: a transfer to the same account, a transfer with a category, and an
-  expense that claims an income category kind each fail it.
+  amount received, and `category_kind` not null and equal to
+  `case when kind = 'income' then 'income' else 'expense' end`. The null test is written out: a
+  null `category_kind` makes the comparison null, which a `CHECK` lets through, and a key is not
+  checked while one of its columns is null, so a record could then name another user's category.
+  Checked on both databases: a transfer to the same account, a transfer with a category, an
+  expense that claims an income category kind, and an expense with a category and no category kind
+  each fail it.
 - `records_account_fk`: `(user_id, account_id)` references `accounts (user_id, id)`, no action.
 - `records_to_account_fk`: `(user_id, to_account_id)` references `accounts (user_id, id)`, no
   action. When `to_account_id` is null the key is not checked.
@@ -189,7 +193,10 @@ target of the two account keys, with a comment that records point at it.
 `pnpm db:generate` makes migration `0005`. It adds a table and a constraint and drops nothing, so
 drizzle-kit should ask no rename question. Step 2 reads the SQL: the `ALTER TABLE "accounts" ADD
 CONSTRAINT "accounts_user_id_key" UNIQUE("user_id","id")`, the table with its three `CHECK`s, the
-four foreign keys (three of them composite), and the indexes, two with their `WHERE`.
+four foreign keys (three of them composite), and the indexes, two with their `WHERE`. It found that
+drizzle-kit writes the `accounts` statement last, after the keys that need it, and the migration
+then fails with `42830` (no unique constraint matches the referenced columns). Step 2 moved that
+statement to the top by hand, which is allowed because no database had applied the file yet.
 
 What later phases add without rewriting this table: `record_splits` and a changed
 `records_shape_check` (splits), `refund_of` (a nullable column), `status` or a reconciliation key
@@ -466,7 +473,8 @@ Each step is one commit and leaves `pnpm test`, `pnpm typecheck` and `pnpm build
      expression and `sum()` returning `numeric`; the opening-date rule as the API's (the read in
      `accountsForRecord`, the check in `updateAccount`); a query lives in the file of its
      statement's table, and a subquery goes with its statement (the wording of the `accounts` rule
-     changes to say so); the record drawer as search parameters on any page, all starting with
+     changes to say so); under Migrations, that drizzle-kit writes a new unique constraint after the
+     keys that need it, so the SQL is read and the constraint moved first; the record drawer as search parameters on any page, all starting with
      `record`.
 9. **End-to-end check** (below), then `docs: record the phase 1.5 end-to-end check`.
 
@@ -482,8 +490,8 @@ No Postgres server and no jsdom, as before.
 - `records_amount_check`: 0, a negative amount and `MAX_AMOUNT_MINOR + 1`, for each amount column.
 - `records_shape_check`: a transfer with a category, without a second account, to its own account,
   or without an amount received; an expense, income or refund without a category, with a second
-  account or with an amount received; an expense or a refund with `category_kind` `income`, and an
-  income with `expense`.
+  account or with an amount received; an expense or a refund with `category_kind` `income`, an
+  income with `expense`, and any of the three with a category and no `category_kind`.
 - The keys: another user's account, second account or category; an income category on an expense
   (with a true `category_kind`). Each fails with its key's name.
 - Deleting an account used on either side, a category, and a parent whose subcategory is used each
