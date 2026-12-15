@@ -92,9 +92,9 @@ describe('AppShell', () => {
     expect(html).toContain('>SV</button>');
     expect(html).toContain('>Sign out</button>');
     expect(html).toContain('sam@example.com');
-    // Dashboard is the current page, then Accounts, then Settings.
+    // Dashboard is the current page, then Accounts, Records and Settings.
     expect(html).toMatch(
-      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><a [^>]*href="\/settings"[^>]*>Settings<\/a><\/nav>/,
+      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><a [^>]*href="\/records"[^>]*>Records<\/a><a [^>]*href="\/settings"[^>]*>Settings<\/a><\/nav>/,
     );
   });
 
@@ -140,6 +140,22 @@ describe('AppShell', () => {
       );
       expect(html, path).toMatch(/<a aria-current="page"[^>]*href="\/accounts"[^>]*>Accounts<\/a>/);
       expect(html, path).not.toMatch(/<a aria-current="page"[^>]*>Dashboard<\/a>/);
+    }
+  });
+
+  it('marks Records as the current page on the records address, and on a record', () => {
+    for (const path of ['/records', '/records?month=2026-10', '/records/0b6e9f1c-3f3a-4f43-9d2c-6a1f6b2f9e10?month=2026-10']) {
+      const html = renderToStaticMarkup(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={[path]}>
+            <AppShell user={user} addRecordTo="/records?record=new" onSignOut={() => {}} signingOut={false} signOutError={null}>
+              <p>page</p>
+            </AppShell>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      expect(html, path).toMatch(/<a aria-current="page"[^>]*href="\/records"[^>]*>Records<\/a>/);
+      expect(html, path).not.toMatch(/<a aria-current="page"[^>]*>(Dashboard|Accounts)<\/a>/);
     }
   });
 

@@ -38,6 +38,9 @@ export function AppShell({ user, addRecordTo, onSignOut, signingOut, signOutErro
             <NavLink to="/accounts" className="tab">
               Accounts
             </NavLink>
+            <NavLink to="/records" className="tab">
+              Records
+            </NavLink>
             <NavLink to="/settings" className="tab">
               Settings
             </NavLink>

@@ -105,6 +105,38 @@
 .ex .record-currency { font-size: 20px; font-weight: 600; color: var(--text-3); }
 .ex .record-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 16px; }
 
+/* The Records tab, from docs/designs/v1/records.html, which draws these with inline styles. A
+   transfer's swatch uses --out and always has the word Transfer beside it. */
+.ex .record-transfer { --category: var(--out); }
+.ex .records-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
+.ex .month-nav { display: flex; align-items: center; gap: 4px; }
+.ex .month-label { min-width: 140px; text-align: center; font-weight: 650; }
+.ex .records-account { flex: 0 1 220px; }
+.ex .records-search { flex: 1 1 220px; }
+.ex .records-layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.ex .records-list { flex: 999 1 620px; display: flex; flex-direction: column; gap: 22px; }
+.ex .record-day { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.ex .record-day .h2 { font-size: 14px; }
+.ex .record-row { grid-template-columns: 10px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 120px; gap: 14px; }
+.ex .record-title { font-weight: 600; }
+.ex .record-amount-text { font-weight: 650; }
+.ex .records-none { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px 0; }
+.ex .record-details { flex: 1 1 360px; display: flex; flex-direction: column; gap: 22px; }
+.ex .record-details-head { display: flex; flex-direction: column; gap: 6px; }
+.ex .record-details-title { font-size: 20px; overflow-wrap: anywhere; }
+.ex .record-details-amount { font-size: 38px; overflow-wrap: anywhere; }
+.ex .record-facts { margin: 0; display: flex; flex-direction: column; }
+.ex .record-fact { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ex .record-fact dd { margin: 0; font-weight: 550; }
+.ex .record-fact-value { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+  .ex .record-row { grid-template-columns: 10px minmax(0, 1fr) auto; row-gap: 0; padding-top: 8px; padding-bottom: 8px; }
+  .ex .record-row > :nth-child(3) { grid-column: 2; grid-row: 2; }
+  .ex .record-row > :nth-child(4) { display: none; }
+  .ex .record-row > :nth-child(5) { grid-column: 3; grid-row: 1; }
+  .ex .record-details-amount { font-size: 32px; }
+}
+
 /* Dashboard cards */
 .ex .dashboard-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 24px; align-items: start; }
 .ex .accounts-card { display: flex; flex-direction: column; gap: 10px; }

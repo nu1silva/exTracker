@@ -32,3 +32,71 @@ export function formatDate(isoDate: string, locale: string): string {
     .map((part) => (part.type === 'year' ? part.value.padStart(4, '0') : part.value))
     .join('');
 }
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+function isoDateOf(date: Date): string {
+  return `${String(date.getUTCFullYear()).padStart(4, '0')}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())}`;
+}
+
+/**
+ * The date `days` after `isoDate` (before it, when negative), as YYYY-MM-DD. Counted in UTC on the
+ * calendar date alone, so a day with 23 or 25 hours changes nothing. The dashboard's 30 days use it.
+ */
+export function addDays(isoDate: string, days: number): string {
+  const [year = 0, month = 1, day = 1] = isoDate.split('-').map(Number);
+  // setUTCFullYear, not Date.UTC: that reads the years 0 to 99 as 1900 to 1999.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day + days);
+  return isoDateOf(date);
+}
+
+/** A month as it is written in an address: "2026-11". The Records tab shows one at a time. */
+export const MONTH_PATTERN = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
+
+/** "2026-11" for "2026-11-24". */
+export function monthOf(isoDate: string): string {
+  return isoDate.slice(0, 7);
+}
+
+/** The first and the last day of a month, both included: "2026-02" gives 2026-02-01 and 2026-02-28. */
+export function monthRange(month: string): { from: string; to: string } {
+  const [year = 0, number = 1] = month.split('-').map(Number);
+  const last = new Date(0);
+  last.setUTCFullYear(year, number, 0);
+  return { from: `${month}-01`, to: isoDateOf(last) };
+}
+
+/** The month `n` months after `month` (before it, when negative), kept between the first and the last a date can hold. */
+export function shiftMonth(month: string, n: number): string {
+  const [year = 0, number = 1] = month.split('-').map(Number);
+  const total = Math.min(Math.max(year * 12 + (number - 1) + n, 12), 9999 * 12 + 11);
+  return `${String(Math.floor(total / 12)).padStart(4, '0')}-${two((total % 12) + 1)}`;
+}
+
+/** "November 2026" for "2026-11", in the person's language. */
+export function formatMonth(month: string, locale: string): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return month;
+  return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
+/** "Tuesday 24 November" for "2026-11-24": a day's heading on the Records tab. UTC, as formatDate is. */
+export function formatDay(isoDate: string, locale: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(date);
+}
+
+/** "Tuesday 24 November 2026": the day with its year, for a record's details. */
+export function formatFullDay(isoDate: string, locale: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}

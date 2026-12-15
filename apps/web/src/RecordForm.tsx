@@ -535,9 +535,15 @@ function RecordFormState(props: {
   dialogRef: RefObject<HTMLDialogElement | null>;
   close: () => void;
 }) {
-  const { user, target, accounts, categories, record, dialogRef, close } = props;
+  const { user, target, accounts, categories, record, dialogRef } = props;
   const queryClient = useQueryClient();
   const focusFirstError = useRef(false);
+  // A save or a delete closes the form after the request answers, and by then the page may have
+  // moved: the list reloading can send it elsewhere. So it closes with the latest `close`, which
+  // reads the address as it is then, and not the one from when the request started.
+  const latestClose = useRef(props.close);
+  latestClose.current = props.close;
+  const close = () => latestClose.current();
 
   const [today] = useState(() => todayIsoDate());
   const [values, setValues] = useState<RecordFormValues>(() =>
