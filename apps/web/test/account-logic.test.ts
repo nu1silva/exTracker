@@ -25,6 +25,7 @@ function account(overrides: Partial<Account> = {}): Account {
     openingBalanceMinor: 0,
     openingDate: '2026-11-01',
     balanceMinor: 0,
+    archived: false,
     ...overrides,
   };
 }

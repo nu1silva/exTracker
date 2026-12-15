@@ -10,17 +10,17 @@ const render = (node: ReactNode) =>
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 function account(n: number, name: string, currency: string): Account {
-  return { id: id(n), name, institution: null, type: 'checking', currency, openingBalanceMinor: 0, openingDate: '2026-01-01', balanceMinor: 0 };
+  return { id: id(n), name, institution: null, type: 'checking', currency, openingBalanceMinor: 0, openingDate: '2026-01-01', balanceMinor: 0, archived: false };
 }
 const ing = account(1, 'ING Checking', 'EUR');
 const cash = account(2, 'Cash', 'EUR');
 const wise = account(3, 'Wise USD', 'USD');
 const accounts = [ing, cash, wise];
 
-const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
-const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null };
-const shopping: Category = { id: id(103), parentId: null, name: 'Shopping', kind: 'expense', color: 'green' };
-const salary: Category = { id: id(104), parentId: null, name: 'Salary', kind: 'income', color: null };
+const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false };
+const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null, archived: false };
+const shopping: Category = { id: id(103), parentId: null, name: 'Shopping', kind: 'expense', color: 'green', archived: false };
+const salary: Category = { id: id(104), parentId: null, name: 'Salary', kind: 'income', color: null, archived: false };
 const categories = [food, groceries, shopping, salary];
 
 const record = (n: number, overrides: Partial<MoneyRecord>): MoneyRecord => ({

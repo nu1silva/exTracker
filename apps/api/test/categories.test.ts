@@ -138,10 +138,10 @@ describe('POST /api/categories', () => {
     const income = await call(built.app, 'POST', '/api/categories', cookie, { name: 'Pay', kind: 'income' });
 
     expect(expense.statusCode).toBe(201);
-    expect(categorySchema.parse(expense.json())).toMatchObject({ ...FOOD, parentId: null });
-    expect(Object.keys(expense.json() as object).sort()).toEqual(['color', 'id', 'kind', 'name', 'parentId']);
+    expect(categorySchema.parse(expense.json())).toMatchObject({ ...FOOD, parentId: null, archived: false });
+    expect(Object.keys(expense.json() as object).sort()).toEqual(['archived', 'color', 'id', 'kind', 'name', 'parentId']);
     expect(income.statusCode).toBe(201);
-    expect(categorySchema.parse(income.json())).toMatchObject({ name: 'Pay', kind: 'income', color: null, parentId: null });
+    expect(categorySchema.parse(income.json())).toMatchObject({ name: 'Pay', kind: 'income', color: null, parentId: null, archived: false });
     expect(await list(built.app, cookie)).toHaveLength(2);
   });
 
@@ -154,8 +154,8 @@ describe('POST /api/categories', () => {
     const salary = await addSub(built.app, cookie, pay.id, ' Salary ');
     const groceries = await addSub(built.app, cookie, food.id, 'Groceries');
 
-    expect(salary).toMatchObject({ name: 'Salary', parentId: pay.id, kind: 'income', color: null });
-    expect(groceries).toMatchObject({ name: 'Groceries', parentId: food.id, kind: 'expense', color: null });
+    expect(salary).toMatchObject({ name: 'Salary', parentId: pay.id, kind: 'income', color: null, archived: false });
+    expect(groceries).toMatchObject({ name: 'Groceries', parentId: food.id, kind: 'expense', color: null, archived: false });
   });
 
   describe('refuses input with 400 INVALID_INPUT, and stores nothing', () => {

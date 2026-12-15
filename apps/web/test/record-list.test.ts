@@ -22,17 +22,17 @@ import {
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 function account(n: number, name: string, currency: string): Account {
-  return { id: id(n), name, institution: null, type: 'checking', currency, openingBalanceMinor: 0, openingDate: '2026-01-01', balanceMinor: 0 };
+  return { id: id(n), name, institution: null, type: 'checking', currency, openingBalanceMinor: 0, openingDate: '2026-01-01', balanceMinor: 0, archived: false };
 }
 const ing = account(1, 'ING Checking', 'EUR');
 const cash = account(2, 'Cash', 'EUR');
 const wise = account(3, 'Wise USD', 'USD');
 const yen = account(4, 'Tokyo JPY', 'JPY');
 
-const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
-const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null };
-const bill: Category = { id: id(103), parentId: null, name: 'Credit card bill', kind: 'expense', color: 'slate' };
-const salary: Category = { id: id(104), parentId: null, name: 'Salary', kind: 'income', color: null };
+const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false };
+const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null, archived: false };
+const bill: Category = { id: id(103), parentId: null, name: 'Credit card bill', kind: 'expense', color: 'slate', archived: false };
+const salary: Category = { id: id(104), parentId: null, name: 'Salary', kind: 'income', color: null, archived: false };
 const lookups = recordLookups([ing, cash, wise, yen], [food, groceries, bill, salary]);
 
 let next = 0;

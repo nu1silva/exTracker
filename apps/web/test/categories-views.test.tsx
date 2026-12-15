@@ -21,12 +21,12 @@ const ids = {
   pay: '00000000-0000-4000-8000-000000000003',
 };
 const categories: Category[] = [
-  { id: ids.food, parentId: null, name: 'Food', kind: 'expense', color: 'orange' },
-  { id: ids.housing, parentId: null, name: 'Housing', kind: 'expense', color: 'purple' },
-  { id: ids.pay, parentId: null, name: 'Income', kind: 'income', color: null },
-  { id: '00000000-0000-4000-8000-000000000011', parentId: ids.housing, name: 'Rent', kind: 'expense', color: null },
-  { id: '00000000-0000-4000-8000-000000000012', parentId: ids.housing, name: 'Energy', kind: 'expense', color: null },
-  { id: '00000000-0000-4000-8000-000000000013', parentId: ids.pay, name: 'Salary', kind: 'income', color: null },
+  { id: ids.food, parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false },
+  { id: ids.housing, parentId: null, name: 'Housing', kind: 'expense', color: 'purple', archived: false },
+  { id: ids.pay, parentId: null, name: 'Income', kind: 'income', color: null, archived: false },
+  { id: '00000000-0000-4000-8000-000000000011', parentId: ids.housing, name: 'Rent', kind: 'expense', color: null, archived: false },
+  { id: '00000000-0000-4000-8000-000000000012', parentId: ids.housing, name: 'Energy', kind: 'expense', color: null, archived: false },
+  { id: '00000000-0000-4000-8000-000000000013', parentId: ids.pay, name: 'Salary', kind: 'income', color: null, archived: false },
 ];
 
 const props: CategorySettingsViewProps = {
@@ -92,6 +92,7 @@ describe('CategorySettingsView', () => {
       name,
       kind: 'expense',
       color: 'purple',
+      archived: false,
     }));
     const html = render(<CategorySettingsView {...props} categories={swedish} locale="sv-SE" />);
 

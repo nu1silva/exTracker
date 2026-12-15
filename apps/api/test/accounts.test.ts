@@ -103,7 +103,7 @@ describe('POST /api/accounts', () => {
 
     expect(response.statusCode).toBe(201);
     const account = accountSchema.parse(response.json());
-    expect(account).toMatchObject({ ...ING, balanceMinor: ING.openingBalanceMinor });
+    expect(account).toMatchObject({ ...ING, balanceMinor: ING.openingBalanceMinor, archived: false });
     expect(account.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(Object.keys(response.json() as object).sort()).toEqual(Object.keys(account).sort());
     expect((await list(app, cookie)).accounts).toEqual([account]);
@@ -345,6 +345,7 @@ describe('totalsByCurrency', () => {
       openingBalanceMinor: balanceMinor,
       openingDate: '2026-11-01',
       balanceMinor,
+      archived: false,
     };
   }
 

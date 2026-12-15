@@ -13,6 +13,7 @@ function category(name: string, overrides: Partial<Category> = {}): Category {
     name,
     kind: 'expense',
     color: 'purple',
+    archived: false,
     ...overrides,
   };
 }

@@ -36,6 +36,7 @@ function account(overrides: Partial<Account>): Account {
     openingBalanceMinor: balanceMinor,
     openingDate: '2026-11-01',
     balanceMinor,
+    archived: false,
     ...overrides,
   };
 }
@@ -58,9 +59,9 @@ const euroOnly: AccountsResponse = {
   totals: [{ currency: 'EUR', balanceMinor: 634000 }],
 };
 
-const food: Category = { id: '00000000-0000-4000-8000-000000000101', parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
-const groceries: Category = { id: '00000000-0000-4000-8000-000000000102', parentId: food.id, name: 'Groceries', kind: 'expense', color: null };
-const salary: Category = { id: '00000000-0000-4000-8000-000000000103', parentId: null, name: 'Salary', kind: 'income', color: null };
+const food: Category = { id: '00000000-0000-4000-8000-000000000101', parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false };
+const groceries: Category = { id: '00000000-0000-4000-8000-000000000102', parentId: food.id, name: 'Groceries', kind: 'expense', color: null, archived: false };
+const salary: Category = { id: '00000000-0000-4000-8000-000000000103', parentId: null, name: 'Salary', kind: 'income', color: null, archived: false };
 
 const record = (n: number, overrides: Partial<MoneyRecord>): MoneyRecord => ({
   id: `00000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`,

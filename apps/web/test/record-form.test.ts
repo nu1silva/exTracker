@@ -33,6 +33,7 @@ function account(n: number, overrides: Partial<Account>): Account {
     openingBalanceMinor: 0,
     openingDate: '2026-11-01',
     balanceMinor: 0,
+    archived: false,
     ...overrides,
   };
 }
@@ -45,7 +46,7 @@ const dinar = account(5, { name: 'Bahrain BHD', currency: 'BHD', balanceMinor: 5
 const accounts = [ing, cash, wise, yen, dinar];
 
 function category(n: number, overrides: Partial<Category>): Category {
-  return { id: id(100 + n), parentId: null, name: 'Category', kind: 'expense', color: 'orange', ...overrides };
+  return { id: id(100 + n), parentId: null, name: 'Category', kind: 'expense', color: 'orange', archived: false, ...overrides };
 }
 const food = category(1, { name: 'Food' });
 const groceries = category(2, { name: 'Groceries', parentId: food.id, color: null });

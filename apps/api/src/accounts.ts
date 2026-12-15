@@ -41,11 +41,13 @@ const columns = {
   openingBalanceMinor: accounts.openingBalanceMinor,
   openingDate: accounts.openingDate,
   balanceMinor,
+  archivedAt: accounts.archivedAt,
 };
 
-// The CHECK on the table keeps `type` to the shared list.
-function toAccount(row: Omit<Account, 'type'> & { type: string }): Account {
-  return { ...row, type: row.type as AccountType };
+// The CHECK on the table keeps `type` to the shared list. The response says whether the account is
+// archived, not when (D6).
+function toAccount({ archivedAt, ...row }: Omit<Account, 'type' | 'archived'> & { type: string; archivedAt: Date | null }): Account {
+  return { ...row, type: row.type as AccountType, archived: archivedAt !== null };
 }
 
 function isNameTaken(error: unknown) {

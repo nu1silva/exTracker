@@ -116,6 +116,7 @@ const account = {
   openingBalanceMinor: 214000,
   openingDate: '2026-11-01',
   balanceMinor: 214000,
+  archived: false,
 };
 const apiError = (code: string, message = 'Something') => ({ code, message });
 
@@ -282,6 +283,7 @@ const category = {
   name: 'Food',
   kind: 'expense',
   color: 'orange',
+  archived: false,
 };
 
 describe('fetchCategories', () => {

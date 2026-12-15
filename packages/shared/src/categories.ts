@@ -75,6 +75,11 @@ export const categorySchema = z.object({
   kind: categoryKindSchema,
   /** `null` for income categories and for subcategories, which are drawn in the parent's color. */
   color: categoryColorSchema.nullable(),
+  /**
+   * The row's own state. A subcategory of an archived category is archived in effect whatever this
+   * says; the parent is in the same list.
+   */
+  archived: z.boolean(),
 });
 
 /** Body of GET /api/categories: a flat list. The web app builds the tree. */

@@ -26,6 +26,7 @@ function account(n: number, overrides: Partial<Account>): Account {
     openingBalanceMinor: 0,
     openingDate: '2026-11-01',
     balanceMinor: 0,
+    archived: false,
     ...overrides,
   };
 }
@@ -33,11 +34,11 @@ const ing = account(1, { name: 'ING Checking', balanceMinor: 348615 });
 const cash = account(2, { name: 'Cash', type: 'cash', balanceMinor: 9500 });
 const wise = account(3, { name: 'Wise USD', currency: 'USD', balanceMinor: 84240, openingDate: '2026-11-10' });
 
-const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
-const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null };
-const shopping: Category = { id: id(103), parentId: null, name: 'Shopping', kind: 'expense', color: 'green' };
-const other: Category = { id: id(104), parentId: shopping.id, name: 'Other', kind: 'expense', color: null };
-const salary: Category = { id: id(105), parentId: null, name: 'Salary', kind: 'income', color: null };
+const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false };
+const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null, archived: false };
+const shopping: Category = { id: id(103), parentId: null, name: 'Shopping', kind: 'expense', color: 'green', archived: false };
+const other: Category = { id: id(104), parentId: shopping.id, name: 'Other', kind: 'expense', color: null, archived: false };
+const salary: Category = { id: id(105), parentId: null, name: 'Salary', kind: 'income', color: null, archived: false };
 const categories = [food, groceries, shopping, other, salary];
 
 const values: RecordFormValues = {

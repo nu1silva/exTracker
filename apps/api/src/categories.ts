@@ -23,11 +23,19 @@ const columns = {
   name: categories.name,
   kind: categories.kind,
   color: categories.color,
+  archivedAt: categories.archivedAt,
 };
 
-// The CHECKs on the table keep `kind` and `color` to the shared lists.
-function toCategory(row: Omit<Category, 'kind' | 'color'> & { kind: string; color: string | null }): Category {
-  return { ...row, kind: row.kind as CategoryKind, color: row.color as CategoryColor | null };
+type CategoryRow = Omit<Category, 'kind' | 'color' | 'archived'> & {
+  kind: string;
+  color: string | null;
+  archivedAt: Date | null;
+};
+
+// The CHECKs on the table keep `kind` and `color` to the shared lists. The response says whether the
+// row itself is archived, not when (D6).
+function toCategory({ archivedAt, ...row }: CategoryRow): Category {
+  return { ...row, kind: row.kind as CategoryKind, color: row.color as CategoryColor | null, archived: archivedAt !== null };
 }
 
 /** The 409 for a name that is taken, worded by which index refused it. Anything else is not ours to explain. */

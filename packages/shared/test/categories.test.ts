@@ -22,6 +22,7 @@ const validCategory = {
   name: 'Housing',
   kind: 'expense',
   color: 'purple',
+  archived: false,
 } as const;
 
 /** The first problem the way the API reports it: the field, then the message. */
@@ -178,6 +179,13 @@ describe('categorySchema and categoriesResponseSchema', () => {
     expect(categorySchema.safeParse({ ...validCategory, id: 'x' }).success).toBe(false);
     const { parentId: _omitted, ...withoutParent } = validCategory;
     expect(categorySchema.safeParse(withoutParent).success).toBe(false);
+  });
+
+  it('needs archived, as a boolean', () => {
+    expect(categorySchema.parse({ ...validCategory, archived: true }).archived).toBe(true);
+    const { archived: _omitted, ...withoutArchived } = validCategory;
+    expect(categorySchema.safeParse(withoutArchived).success).toBe(false);
+    expect(categorySchema.safeParse({ ...validCategory, archived: 'yes' }).success).toBe(false);
   });
 
   it('keeps the list in an object, so a field can be added later', () => {
