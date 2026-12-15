@@ -1,15 +1,30 @@
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, not, sql } from 'drizzle-orm';
 import { latestRecordDate, type MoneyRecord, type RecordInput, type RecordKind, type RecordsQuery } from '@extracker/shared';
 import { accountsForRecord, type RecordAccount } from './accounts.ts';
 import type { DrizzleDb } from './db/client.ts';
-import { records } from './db/schema.ts';
+import { accounts, records } from './db/schema.ts';
 import { constraintOf } from './db-error.ts';
 import { httpError } from './http-error.ts';
 
 // Every statement on `records` is here. Each one puts `user_id = $user` in the same statement as
 // the rest, so no code path loads a row first and checks its owner afterwards. The balance sums
 // and the opening-date guard read `records` inside statements on `accounts`, so they are in
-// accounts.ts.
+// accounts.ts; the archived-account guard reads `accounts` inside statements on `records`, so it
+// is here.
+
+function accountArchived() {
+  return httpError(409, 'ACCOUNT_ARCHIVED', 'This account is archived. Restore it to add records to it or change them.');
+}
+
+// Whether the record is on an archived account, on either side of a transfer. Its own `sql`, so it
+// keeps its table names wherever it is used (see the balance sums in accounts.ts). A record of an
+// archived account can be neither changed nor deleted (D5): either would move its balance off zero.
+const touchesArchivedAccount = sql`exists (
+  select 1 from ${accounts}
+  where ${accounts.userId} = ${records.userId}
+    and ${accounts.id} in (${records.accountId}, ${records.toAccountId})
+    and ${accounts.archivedAt} is not null
+)`;
 
 // Exactly the fields of the response, so `user_id` never reaches a client.
 const columns = {
@@ -90,15 +105,16 @@ async function checkInput(db: DrizzleDb, userId: string, input: RecordInput, now
 
   const ids = input.kind === 'transfer' ? [input.accountId, input.toAccountId] : [input.accountId];
   const found = new Map((await accountsForRecord(db, userId, ids)).map((account) => [account.id, account]));
-  const accounts: RecordAccount[] = [];
+  const chosen: RecordAccount[] = [];
   for (const id of ids) {
     const account = found.get(id);
     if (!account) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
-    accounts.push(account);
+    chosen.push(account);
   }
+  if (chosen.some((account) => account.archived)) throw accountArchived();
 
   // Each opening balance is the balance at the end of its day, so a record on that day would count twice.
-  if (accounts.some((account) => input.date <= account.openingDate)) {
+  if (chosen.some((account) => input.date <= account.openingDate)) {
     throw httpError(
       409,
       'BEFORE_OPENING_DATE',
@@ -107,7 +123,7 @@ async function checkInput(db: DrizzleDb, userId: string, input: RecordInput, now
   }
 
   if (input.kind !== 'transfer') return null;
-  const [from, to] = accounts;
+  const [from, to] = chosen;
   if (from?.currency !== to?.currency) {
     if (input.toAmountMinor === undefined) throw httpError(400, 'INVALID_INPUT', 'toAmountMinor: Enter the amount received');
     return input.toAmountMinor;
@@ -165,23 +181,37 @@ export async function replaceRecord(
   now: Date = new Date(),
 ): Promise<MoneyRecord | undefined> {
   const toAmountMinor = await checkInput(db, userId, input, now);
-  try {
-    const [row] = await db
-      .update(records)
-      .set(fieldsFromInput(input, toAmountMinor))
-      .where(and(eq(records.id, id), eq(records.userId, userId)))
-      .returning(columns);
-    return row && toMoneyRecord(row);
-  } catch (error) {
-    throw writeError(error);
-  }
+  const owned = and(eq(records.id, id), eq(records.userId, userId));
+  const [row] = await db
+    .update(records)
+    .set(fieldsFromInput(input, toAmountMinor))
+    .where(and(owned, not(touchesArchivedAccount)))
+    .returning(columns)
+    .catch((error: unknown) => {
+      throw writeError(error);
+    });
+  if (row) return toMoneyRecord(row);
+  await refuseFrozen(db, owned);
+  return undefined;
 }
 
-/** Whether a record was deleted. */
+/**
+ * Called when a write on one record found no row: throws 409 when the record is there but on an
+ * archived account, and returns when there is no such record of this user.
+ */
+async function refuseFrozen(db: DrizzleDb, owned: ReturnType<typeof and>) {
+  const [frozen] = await db.select({ id: records.id }).from(records).where(and(owned, touchesArchivedAccount));
+  if (frozen) throw accountArchived();
+}
+
+/** Whether a record was deleted. A record on an archived account cannot be: 409 (D5). */
 export async function deleteRecord(db: DrizzleDb, userId: string, id: string): Promise<boolean> {
+  const owned = and(eq(records.id, id), eq(records.userId, userId));
   const deleted = await db
     .delete(records)
-    .where(and(eq(records.id, id), eq(records.userId, userId)))
+    .where(and(owned, not(touchesArchivedAccount)))
     .returning({ id: records.id });
-  return deleted.length > 0;
+  if (deleted.length > 0) return true;
+  await refuseFrozen(db, owned);
+  return false;
 }

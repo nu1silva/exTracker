@@ -5,6 +5,8 @@ import {
   accountSchema,
   accountsResponseSchema,
   apiErrorSchema,
+  categoriesResponseSchema,
+  moneyRecordSchema,
   type Account,
   type CreateAccountInput,
 } from '@extracker/shared';
@@ -51,12 +53,37 @@ function errorOf(response: { json: () => unknown }) {
   return apiErrorSchema.parse(response.json());
 }
 
+async function archive(app: Built['app'], cookie: string, id: string) {
+  return call(app, 'POST', `/api/accounts/${id}/archive`, cookie);
+}
+
+async function restore(app: Built['app'], cookie: string, id: string) {
+  return call(app, 'POST', `/api/accounts/${id}/restore`, cookie);
+}
+
+/** A record of the given kind on an account, with a category from the suggested set every user starts with. */
+async function addRecord(app: Built['app'], cookie: string, accountId: string, kind: 'expense' | 'income', amountMinor: number) {
+  const list = categoriesResponseSchema.parse((await call(app, 'GET', '/api/categories', cookie)).json()).categories;
+  const category = list.find((c) => c.name === (kind === 'income' ? 'Salary' : 'Groceries'));
+  const response = await call(app, 'POST', '/api/records', cookie, {
+    kind,
+    date: '2026-11-24',
+    accountId,
+    amountMinor,
+    categoryId: category?.id,
+  });
+  if (response.statusCode !== 201) throw new Error(`record failed: ${response.statusCode} ${response.body}`);
+  return moneyRecordSchema.parse(response.json());
+}
+
 describe('signed out and from another site', () => {
   const routes: [string, Method, string, unknown][] = [
     ['GET /api/accounts', 'GET', '/api/accounts', undefined],
     ['POST /api/accounts', 'POST', '/api/accounts', ING],
     ['PATCH /api/accounts/:id', 'PATCH', `/api/accounts/${NO_SUCH_ID}`, { name: 'New' }],
     ['DELETE /api/accounts/:id', 'DELETE', `/api/accounts/${NO_SUCH_ID}`, undefined],
+    ['POST /api/accounts/:id/archive', 'POST', `/api/accounts/${NO_SUCH_ID}/archive`, undefined],
+    ['POST /api/accounts/:id/restore', 'POST', `/api/accounts/${NO_SUCH_ID}/restore`, undefined],
   ];
 
   it.each(routes)('%s answers 401 without a session', async (_label, method, url, body) => {
@@ -491,6 +518,197 @@ describe('DELETE /api/accounts/:id', () => {
     await addAccount(app, cookie);
 
     expect((await list(app, cookie)).accounts).toHaveLength(1);
+  });
+});
+
+describe('POST /api/accounts/:id/archive and /restore', () => {
+  it('archive an account at zero and restore it, and a second click changes nothing', async () => {
+    const { app, db } = await buildTestApp();
+    const cookie = await signUp(app);
+    const before = await addAccount(app, cookie, { openingBalanceMinor: 0 });
+
+    const archived = await archive(app, cookie, before.id);
+    expect(archived.statusCode).toBe(200);
+    expect(accountSchema.parse(archived.json())).toEqual({ ...before, archived: true });
+    const [{ archivedAt } = { archivedAt: null }] = await db.select({ archivedAt: accounts.archivedAt }).from(accounts);
+    expect(archivedAt).toBeInstanceOf(Date);
+
+    const again = await archive(app, cookie, before.id);
+    expect(again.statusCode).toBe(200);
+    expect(accountSchema.parse(again.json())).toEqual({ ...before, archived: true });
+    // The first archiving time is kept.
+    expect((await db.select({ archivedAt: accounts.archivedAt }).from(accounts))[0]?.archivedAt).toEqual(archivedAt);
+
+    const restored = await restore(app, cookie, before.id);
+    expect(restored.statusCode).toBe(200);
+    expect(accountSchema.parse(restored.json())).toEqual(before);
+
+    const restoredAgain = await restore(app, cookie, before.id);
+    expect(restoredAgain.statusCode).toBe(200);
+    expect(accountSchema.parse(restoredAgain.json())).toEqual(before);
+  });
+
+  // These two fail if the balance in the update read the wrong columns: every balance would then
+  // be the opening balance.
+  it('refuses an account opened at zero that has a record since, and leaves it active', async () => {
+    const { app } = await buildTestApp();
+    const cookie = await signUp(app);
+    const account = await addAccount(app, cookie, { openingBalanceMinor: 0 });
+    await addRecord(app, cookie, account.id, 'income', 100);
+
+    const response = await archive(app, cookie, account.id);
+
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).code).toBe('ACCOUNT_NOT_EMPTY');
+    expect((await list(app, cookie)).accounts[0]).toMatchObject({ balanceMinor: 100, archived: false });
+  });
+
+  it('archives an account whose records bring it to zero', async () => {
+    const { app } = await buildTestApp();
+    const cookie = await signUp(app);
+    const account = await addAccount(app, cookie, { openingBalanceMinor: 5000 });
+    await addRecord(app, cookie, account.id, 'expense', 5000);
+
+    const response = await archive(app, cookie, account.id);
+
+    expect(response.statusCode).toBe(200);
+    expect(accountSchema.parse(response.json())).toMatchObject({ openingBalanceMinor: 5000, balanceMinor: 0, archived: true });
+  });
+
+  it('refuses an account whose opening balance is not zero', async () => {
+    const { app } = await buildTestApp();
+    const cookie = await signUp(app);
+    const account = await addAccount(app, cookie, { openingBalanceMinor: -1 });
+
+    const response = await archive(app, cookie, account.id);
+
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).code).toBe('ACCOUNT_NOT_EMPTY');
+  });
+
+  it('keeps an archived account in the list and in the totals', async () => {
+    const { app } = await buildTestApp();
+    const cookie = await signUp(app);
+    await addAccount(app, cookie, { name: 'ING', openingBalanceMinor: 1000 });
+    const dollars = await addAccount(app, cookie, { name: 'Wise USD', currency: 'USD', openingBalanceMinor: 0 });
+
+    await archive(app, cookie, dollars.id);
+
+    const body = await list(app, cookie);
+    expect(body.accounts.map((account) => [account.name, account.archived])).toEqual([
+      ['ING', false],
+      ['Wise USD', true],
+    ]);
+    expect(body.totals).toEqual([
+      { currency: 'EUR', balanceMinor: 1000 },
+      { currency: 'USD', balanceMinor: 0 },
+    ]);
+  });
+
+  it("answers 404 for another user's account, a missing one and a malformed id, and changes nothing", async () => {
+    const { app } = await buildTestApp();
+    const sam = await signUp(app);
+    const alex = await signUp(app, 'alex@example.com', 'Alex');
+    const theirs = await addAccount(app, sam, { openingBalanceMinor: 0 });
+    const archivedOfTheirs = await addAccount(app, sam, { name: 'Old', openingBalanceMinor: 0 });
+    await archive(app, sam, archivedOfTheirs.id);
+
+    for (const id of [theirs.id, NO_SUCH_ID, 'not-a-uuid']) {
+      const response = await archive(app, alex, id);
+      expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+    }
+    for (const id of [archivedOfTheirs.id, NO_SUCH_ID, 'not-a-uuid']) {
+      const response = await restore(app, alex, id);
+      expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+    }
+    expect((await list(app, sam)).accounts.map((account) => [account.name, account.archived])).toEqual([
+      ['ING checking', false],
+      ['Old', true],
+    ]);
+  });
+});
+
+describe('an archived account', () => {
+  async function archivedAccount() {
+    const built = await buildTestApp();
+    const cookie = await signUp(built.app);
+    const account = await addAccount(built.app, cookie, { openingBalanceMinor: 0 });
+    await archive(built.app, cookie, account.id);
+    return { ...built, cookie, account: { ...account, archived: true } };
+  }
+
+  it('can be renamed, and change its institution and type', async () => {
+    const { app, cookie, account } = await archivedAccount();
+
+    const response = await call(app, 'PATCH', `/api/accounts/${account.id}`, cookie, {
+      name: 'ING checking, closed 2026',
+      institution: null,
+      type: 'savings',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(accountSchema.parse(response.json())).toEqual({
+      ...account,
+      name: 'ING checking, closed 2026',
+      institution: null,
+      type: 'savings',
+    });
+  });
+
+  it.each([
+    ['opening balance', { openingBalanceMinor: 1 }],
+    ['opening date', { openingDate: '2026-10-01' }],
+    ['opening balance with a new name', { name: 'Renamed', openingBalanceMinor: 1 }],
+  ])('refuses a new %s with 409 ACCOUNT_ARCHIVED, and changes nothing', async (_label, body) => {
+    const { app, cookie, account } = await archivedAccount();
+
+    const response = await call(app, 'PATCH', `/api/accounts/${account.id}`, cookie, body);
+
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).code).toBe('ACCOUNT_ARCHIVED');
+    expect((await list(app, cookie)).accounts).toEqual([account]);
+  });
+
+  it("accepts the edit form's whole body when the opening values are unchanged", async () => {
+    const { app, cookie, account } = await archivedAccount();
+
+    const response = await call(app, 'PATCH', `/api/accounts/${account.id}`, cookie, {
+      name: 'Closed',
+      institution: account.institution,
+      type: account.type,
+      openingBalanceMinor: account.openingBalanceMinor,
+      openingDate: account.openingDate,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(accountSchema.parse(response.json())).toEqual({ ...account, name: 'Closed' });
+  });
+
+  it('keeps its name, so another account cannot take it until it is renamed (D3)', async () => {
+    const { app, cookie, account } = await archivedAccount();
+
+    const taken = await call(app, 'POST', '/api/accounts', cookie, { ...ING, name: account.name });
+    expect(taken.statusCode).toBe(409);
+    expect(errorOf(taken)).toMatchObject({ code: 'ACCOUNT_NAME_TAKEN' });
+    expect(errorOf(taken).message).toContain('archived');
+
+    await call(app, 'PATCH', `/api/accounts/${account.id}`, cookie, { name: 'Closed' });
+    expect((await call(app, 'POST', '/api/accounts', cookie, { ...ING, name: account.name })).statusCode).toBe(201);
+  });
+
+  it('can be deleted without records, and not with them', async () => {
+    const { app, cookie, account } = await archivedAccount();
+    const used = await addAccount(app, cookie, { name: 'Used', openingBalanceMinor: 5000 });
+    await addRecord(app, cookie, used.id, 'expense', 5000);
+    await archive(app, cookie, used.id);
+
+    const empty = await call(app, 'DELETE', `/api/accounts/${account.id}`, cookie);
+    const withRecords = await call(app, 'DELETE', `/api/accounts/${used.id}`, cookie);
+
+    expect(empty.statusCode).toBe(204);
+    expect(withRecords.statusCode).toBe(409);
+    expect(errorOf(withRecords).code).toBe('ACCOUNT_HAS_RECORDS');
+    expect((await list(app, cookie)).accounts.map((a) => a.name)).toEqual(['Used']);
   });
 });
 

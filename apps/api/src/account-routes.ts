@@ -8,7 +8,15 @@ import {
   type Account,
   type AccountsResponse,
 } from '@extracker/shared';
-import { createAccount, deleteAccount, listAccounts, totalsByCurrency, updateAccount } from './accounts.ts';
+import {
+  archiveAccount,
+  createAccount,
+  deleteAccount,
+  listAccounts,
+  restoreAccount,
+  totalsByCurrency,
+  updateAccount,
+} from './accounts.ts';
 import type { DrizzleDb } from './db/client.ts';
 import { httpError, parseBody } from './http-error.ts';
 import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
@@ -79,6 +87,31 @@ export async function accountRoutes(app: FastifyInstance, { db }: AccountRoutesO
       const id = accountId(request.params);
       const input = parseBody(updateAccountInputSchema, request.body);
       const account = await updateAccount(db, signedInUser(request).id, id, input);
+      if (!account) throw notFound();
+      return account;
+    },
+  );
+
+  // Archiving and restoring take no body and have their own routes (D7): archiving has its own rule,
+  // a zero balance, and the edit form's body stays as it is. A second click changes nothing.
+  app.post<{ Params: { id: string } }>(
+    '/api/accounts/:id/archive',
+    {
+      preHandler,
+      schema: { response: { 200: accountJsonSchema, 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema, 409: errorJsonSchema } },
+    },
+    async (request): Promise<Account> => {
+      const account = await archiveAccount(db, signedInUser(request).id, accountId(request.params));
+      if (!account) throw notFound();
+      return account;
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/accounts/:id/restore',
+    { preHandler, schema: { response: { 200: accountJsonSchema, 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema } } },
+    async (request): Promise<Account> => {
+      const account = await restoreAccount(db, signedInUser(request).id, accountId(request.params));
       if (!account) throw notFound();
       return account;
     },
