@@ -172,6 +172,26 @@ describe('RecordFormView', () => {
     expect(income).toContain('You have no income categories yet.');
   });
 
+  it('leaves archived categories out, but keeps the record’s own, labelled archived (D9)', () => {
+    const archivedFood = { ...food, archived: true };
+    const list = [archivedFood, groceries, shopping, other, salary];
+    const add = render(<RecordFormView {...props({}, { categories: list, values: { ...values, categoryId: '' } })} />);
+    expect(add).not.toContain('Groceries');
+    expect(add).toContain('>Shopping › Other</option>');
+    const edit = render(<RecordFormView {...props({ mode: 'edit' }, { categories: list, record: onCash, accounts: [ing, cash, wise] })} />);
+    expect(edit).toContain(`<option value="${groceries.id}" selected="">Food › Groceries (archived)</option>`);
+    expect(edit).not.toContain('>Food</option>');
+  });
+
+  it('says when every category of the kind is archived, and points to Settings to restore one', () => {
+    const html = render(
+      <RecordFormView {...props({}, { categories: categories.map((category) => ({ ...category, archived: true })) })} />,
+    );
+    expect(html).toContain('Your expense categories are all archived.');
+    expect(html).toMatch(/href="\/settings\/categories"[^>]*>Restore one in Settings, Categories<\/a>/);
+    expect(html).not.toContain('name="categoryId"');
+  });
+
   it('shows From and To, "Amount sent" and no category for a transfer', () => {
     const html = render(<RecordFormView {...props({}, { values: transfer })} />);
     expect(html).toContain('Amount sent');

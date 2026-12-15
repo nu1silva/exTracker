@@ -5,6 +5,7 @@ import {
   type Category,
   type CategoriesResponse,
   type CreateCategoryInput,
+  type MergeCategoryInput,
   type UpdateCategoryInput,
 } from '@extracker/shared';
 import { UnauthorizedError, fetchJson, sendJson } from './api.ts';
@@ -39,4 +40,22 @@ export function deleteCategory(id: string, fetchImpl?: typeof fetch): Promise<vo
 /** Adds the suggested set, and answers with the whole list. It takes no body, so sends no `content-type`. */
 export function addDefaultCategories(fetchImpl?: typeof fetch): Promise<CategoriesResponse> {
   return sendJson('POST', '/api/categories/defaults', undefined, categoriesResponseSchema, fetchImpl);
+}
+
+/** Takes the category, and its subcategories with it, out of the record form (D9). No body. */
+export function archiveCategory(id: string, fetchImpl?: typeof fetch): Promise<Category> {
+  return sendJson('POST', `/api/categories/${encodeURIComponent(id)}/archive`, undefined, categorySchema, fetchImpl);
+}
+
+export function restoreCategory(id: string, fetchImpl?: typeof fetch): Promise<Category> {
+  return sendJson('POST', `/api/categories/${encodeURIComponent(id)}/restore`, undefined, categorySchema, fetchImpl);
+}
+
+/**
+ * Moves the records of the category and of its subcategories to `intoId`, then deletes them, in
+ * one transaction (D10). The records list and the categories both change.
+ */
+export function mergeCategory(id: string, intoId: string, fetchImpl?: typeof fetch): Promise<void> {
+  const input: MergeCategoryInput = { intoId };
+  return sendJson('POST', `/api/categories/${encodeURIComponent(id)}/merge`, input, undefined, fetchImpl);
 }

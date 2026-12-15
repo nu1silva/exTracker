@@ -47,8 +47,8 @@ export function SettingsPage({
   const target = id ? list?.find((candidate) => candidate.id === id) : undefined;
 
   // A category that is gone, deleted in another tab for example, has no drawer. Neither has a
-  // subcategory that is given as the place to add a subcategory.
-  if (list && id && (!target || (drawer === 'add-subcategory' && target.parentId !== null))) {
+  // subcategory, or an archived category, given as the place to add a subcategory.
+  if (list && id && (!target || (drawer === 'add-subcategory' && (target.parentId !== null || target.archived)))) {
     return <Navigate to={categoriesPath} replace />;
   }
 
@@ -68,12 +68,12 @@ export function SettingsPage({
       {section === 'security' && <SecuritySettings email={user.email} />}
       {section === 'data' && <DeleteUserSettings />}
       {section === 'system' && <SystemSettings />}
-      {list && drawer === 'add' && <CategoryFormDrawer key="add" mode="add" categories={list} />}
+      {list && drawer === 'add' && <CategoryFormDrawer key="add" mode="add" locale={user.locale} categories={list} />}
       {list && drawer === 'add-subcategory' && target && (
-        <CategoryFormDrawer key={`add-${target.id}`} mode="add" categories={list} parent={target} />
+        <CategoryFormDrawer key={`add-${target.id}`} mode="add" locale={user.locale} categories={list} parent={target} />
       )}
       {list && drawer === 'edit' && target && (
-        <CategoryFormDrawer key={target.id} mode="edit" categories={list} category={target} />
+        <CategoryFormDrawer key={target.id} mode="edit" locale={user.locale} categories={list} category={target} />
       )}
     </SettingsView>
   );

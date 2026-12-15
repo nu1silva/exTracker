@@ -280,7 +280,11 @@ function RecordFields({
   const from = accounts.find((account) => account.id === values.accountId);
   const to = transfer ? accounts.find((account) => account.id === values.toAccountId) : undefined;
   const received = transfer && needsAmountReceived(from, to);
-  const categoryChoices = categoryOptions(categories, values.kind, locale);
+  // A record keeps its category when that is archived (D9): the API allows it, and the select shows it.
+  const categoryChoices = categoryOptions(categories, values.kind, locale, form.record?.categoryId);
+  const categoryKind = values.kind === 'income' ? 'income' : 'expense';
+  // With no choice left, whether that is because every category of the kind is archived.
+  const allArchived = categoryChoices.length === 0 && categories.some((category) => category.kind === categoryKind);
   const preview = previewRecordForm(values, accounts, locale);
   const datePreview = /^\d{4}-\d{2}-\d{2}$/.test(values.date) ? formatDate(values.date, locale) : '';
   // The date is refused because of an account's opening date: the way out is that account's form.
@@ -413,9 +417,11 @@ function RecordFields({
           ) : (
             <div className="form-field">
               <p className="t2 field-note" id="record-categoryId-hint">
-                You have no {values.kind === 'income' ? 'income' : 'expense'} categories yet.{' '}
+                {allArchived
+                  ? `Your ${categoryKind} categories are all archived.`
+                  : `You have no ${categoryKind} categories yet.`}{' '}
                 <Link to="/settings/categories" className="text-link">
-                  Add one in Settings, Categories
+                  {allArchived ? 'Restore one in Settings, Categories' : 'Add one in Settings, Categories'}
                 </Link>
                 .
               </p>

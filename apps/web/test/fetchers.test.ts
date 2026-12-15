@@ -13,10 +13,13 @@ import {
 import { fetchAuthOptions } from '../src/auth-options.ts';
 import {
   addDefaultCategories,
+  archiveCategory,
   categoriesQuery,
   createCategory,
   deleteCategory,
   fetchCategories,
+  mergeCategory,
+  restoreCategory,
   updateCategory,
 } from '../src/categories.ts';
 import { fetchMe, updateMe } from '../src/me.ts';
@@ -423,6 +426,45 @@ describe('addDefaultCategories', () => {
     await expect(addDefaultCategories(recording(409, apiError('CATEGORY_NAME_TAKEN')).fetchImpl)).rejects.toMatchObject({
       status: 409,
       body: { code: 'CATEGORY_NAME_TAKEN' },
+    });
+  });
+});
+
+describe('archiveCategory and restoreCategory', () => {
+  it.each([
+    ['archive', archiveCategory],
+    ['restore', restoreCategory],
+  ] as const)('%s: send a POST to the category’s path with no body and no content-type, and parse the category', async (path, send) => {
+    const answer = { ...category, archived: path === 'archive' };
+    const { calls, fetchImpl } = recording(200, answer);
+
+    await expect(send(category.id, fetchImpl)).resolves.toEqual(answer);
+
+    expect(calls[0]?.url).toBe(`/api/categories/${category.id}/${path}`);
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBeNull();
+  });
+});
+
+describe('mergeCategory', () => {
+  const intoId = '00000000-0000-4000-8000-000000000999';
+
+  it('sends a POST with the target as JSON, and resolves on 204', async () => {
+    const { calls, fetchImpl } = recording(204);
+
+    await expect(mergeCategory(category.id, intoId, fetchImpl)).resolves.toBeUndefined();
+
+    expect(calls[0]?.url).toBe(`/api/categories/${category.id}/merge`);
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ intoId }));
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBe('application/json');
+  });
+
+  it('throws ApiRequestError with the code when the target is refused', async () => {
+    await expect(mergeCategory(category.id, intoId, recording(409, apiError('CATEGORY_ARCHIVED')).fetchImpl)).rejects.toMatchObject({
+      status: 409,
+      body: { code: 'CATEGORY_ARCHIVED' },
     });
   });
 });

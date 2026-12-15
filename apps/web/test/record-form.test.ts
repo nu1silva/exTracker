@@ -226,6 +226,24 @@ describe('categoryOptions', () => {
   it('is empty without categories of the kind', () => {
     expect(categoryOptions([salary], 'expense', 'en-IE')).toEqual([]);
   });
+
+  it('leaves out what is archived in effect: an archived category with its subcategories, an archived subcategory (D9)', () => {
+    const list = [...categories.filter((c) => c !== food && c !== otherShopping), { ...food, archived: true }, { ...otherShopping, archived: true }];
+    expect(categoryOptions(list, 'expense', 'en-IE').map((option) => option.label)).toEqual(['Credit card bill', 'Shopping']);
+  });
+
+  it('keeps the record’s own category in its place, labelled archived, and only for its kind', () => {
+    const list = [...categories.filter((c) => c !== food), { ...food, archived: true }];
+    expect(categoryOptions(list, 'expense', 'en-IE', groceries.id)).toEqual([
+      { id: bill.id, label: 'Credit card bill' },
+      { id: groceries.id, label: 'Food › Groceries (archived)' },
+      { id: shopping.id, label: 'Shopping' },
+      { id: otherShopping.id, label: 'Shopping › Other' },
+    ]);
+    expect(categoryOptions(list, 'income', 'en-IE', groceries.id).map((option) => option.id)).toEqual([salary.id]);
+    // An active category is not labelled, whatever keep says.
+    expect(categoryOptions(categories, 'expense', 'en-IE', food.id)).toEqual(categoryOptions(categories, 'expense', 'en-IE'));
+  });
 });
 
 describe('accountOptionLabel and saveLabel', () => {

@@ -9,7 +9,7 @@ import {
   type RecordInput,
   type RecordKind,
 } from '@extracker/shared';
-import { categoryLabel, categoryTree } from './category-tree.ts';
+import { categoryLabel, fullCategoryTree, isArchivedInEffect } from './category-tree.ts';
 import { formatDate } from './dates.ts';
 import { formatMoney, formatPlainAmount, parseAmount, type ParsedAmount } from './money.ts';
 
@@ -153,19 +153,25 @@ export interface CategoryOption {
 /**
  * The categories a record of this kind may use, in tree order: "Food", "Food › Groceries", "Food ›
  * Restaurants" (D16). A category with subcategories is a choice of its own (D10). Income takes the
- * income categories, expenses and refunds the expense ones, and a transfer none.
+ * income categories, expenses and refunds the expense ones, and a transfer none. What is archived
+ * in effect is left out (D9), except `keep`, the category the record already has, which the API
+ * lets it keep: it stays in its place, labelled "(archived)".
  */
-export function categoryOptions(categories: Category[], kind: RecordKind, locale: string): CategoryOption[] {
+export function categoryOptions(categories: Category[], kind: RecordKind, locale: string, keep?: string | null): CategoryOption[] {
   if (kind === 'transfer') return [];
-  const tree = categoryTree(categories, locale);
-  const nodes = kind === 'income' ? tree.income : tree.expense;
-  return nodes.flatMap((node) => [
-    { id: node.category.id, label: categoryLabel(node.category) },
-    ...node.subcategories.map((subcategory) => ({
-      id: subcategory.id,
-      label: categoryLabel(subcategory, node.category),
-    })),
-  ]);
+  const categoryKind = kind === 'income' ? 'income' : 'expense';
+  return fullCategoryTree(categories, locale)
+    .filter((node) => node.category.kind === categoryKind)
+    .flatMap((node) => [
+      { category: node.category, parent: undefined },
+      ...node.subcategories.map((subcategory) => ({ category: subcategory, parent: node.category })),
+    ])
+    .flatMap(({ category, parent }) => {
+      const archived = isArchivedInEffect(category, categories);
+      if (archived && category.id !== keep) return [];
+      const label = categoryLabel(category, parent);
+      return [{ id: category.id, label: archived ? `${label} (archived)` : label }];
+    });
 }
 
 /** "ING Checking, €3,486.15": the name, and the balance, so the choice tells where the money is. */
