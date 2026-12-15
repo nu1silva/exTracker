@@ -94,6 +94,7 @@ export async function createCategory(
             color: sql<string | null>`null::text`.as('color'),
             createdAt: sql<Date>`now()`.as('created_at'),
             updatedAt: sql<Date>`now()`.as('updated_at'),
+            archivedAt: sql<Date | null>`null::timestamptz`.as('archived_at'),
           })
           .from(categories)
           .where(and(eq(categories.id, parentId), eq(categories.userId, userId), isNull(categories.parentId))),

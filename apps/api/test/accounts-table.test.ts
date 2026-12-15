@@ -160,6 +160,20 @@ describe('the accounts table', () => {
     });
   });
 
+  it('starts active, and archived_at takes a time and null again', async () => {
+    const { db } = await buildTestApp();
+    const userId = await addUser(db);
+    const [created] = await db.insert(accounts).values(account(userId)).returning();
+    const id = created?.id ?? '';
+    const when = new Date('2026-12-15T10:00:00Z');
+
+    expect(created?.archivedAt).toBeNull();
+    const [archived] = await db.update(accounts).set({ archivedAt: when }).where(eq(accounts.id, id)).returning();
+    expect(archived?.archivedAt).toEqual(when);
+    const [restored] = await db.update(accounts).set({ archivedAt: null }).where(eq(accounts.id, id)).returning();
+    expect(restored?.archivedAt).toBeNull();
+  });
+
   it('sets updated_at on an update through Drizzle', async () => {
     const { db } = await buildTestApp();
     const userId = await addUser(db);

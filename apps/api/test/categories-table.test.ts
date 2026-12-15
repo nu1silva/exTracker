@@ -53,6 +53,18 @@ describe('the categories table', () => {
     expect(row.updatedAt).toBeInstanceOf(Date);
   });
 
+  it('starts active, and archived_at takes a time and null again', async () => {
+    const { db } = await buildTestApp();
+    const created = await insertOne(db, category(await addUser(db)));
+    const when = new Date('2026-12-15T10:00:00Z');
+
+    expect(created.archivedAt).toBeNull();
+    const [archived] = await db.update(categories).set({ archivedAt: when }).where(eq(categories.id, created.id)).returning();
+    expect(archived?.archivedAt).toEqual(when);
+    const [restored] = await db.update(categories).set({ archivedAt: null }).where(eq(categories.id, created.id)).returning();
+    expect(restored?.archivedAt).toBeNull();
+  });
+
   it('sets updated_at on an update through Drizzle', async () => {
     const { db } = await buildTestApp();
     const old = new Date('2020-01-01T00:00:00Z');
