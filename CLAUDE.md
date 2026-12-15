@@ -3,9 +3,10 @@
 exTracker is an open-source, multi-user personal expense tracker (AGPL-3.0-only). So far people
 can sign up, sign in and out (Better Auth, sessions in Postgres), keep a list of money accounts
 (name, institution, type, currency, opening balance), keep categories and subcategories in Settings
-(new users start with a suggested set), and change their profile, theme and password or delete
-their user in Settings. There are no records or budgets yet, so an account's balance is its opening
-balance, and nothing uses categories yet. [README.md](README.md) covers running the
+(new users start with a suggested set), record expenses, income, refunds and transfers between
+their accounts (the Records tab, and Add record in the header), and change their profile, theme and
+password or delete their user in Settings. An account's balance is its opening balance plus its
+records. There are no budgets yet. [README.md](README.md) covers running the
 stack, every environment variable and the migration steps. This file covers what you need to
 change the code.
 
@@ -68,9 +69,11 @@ docker compose up --build                             # full stack on http://loc
   `server.ts` passes the real ones. Tests pass what the routes need (a PGlite database for Better
   Auth, a stub `checkDatabase`) and call `app.inject()`, so no test needs a Postgres server.
   Follow this for new routes and services. `db` is the Drizzle client, a `DrizzleDb`.
-- **A user's data is queried by its owner in the same statement.** Every query on `accounts` is in
-  `apps/api/src/accounts.ts`, with `user_id = $user` beside the other conditions, never a load
-  followed by an owner check. Someone else's row then looks like a missing one: `404`, not `403`.
+- **A user's data is queried by its owner in the same statement.** A query lives in the file of
+  its statement's table (`accounts.ts` for statements on `accounts`, `records.ts` for `records`), and
+  a subquery goes with its statement: the balance sums read `records` inside the statement on
+  `accounts`, so they are in `accounts.ts`. Each has `user_id = $user` beside the other conditions,
+  never a load followed by an owner check. Someone else's row then looks like a missing one: `404`, not `403`.
   Take the user from `signedInUser(request)`, never from the body. Do the same for new tables.
   Our own queries on `users` are in `apps/api/src/users.ts` (`updateUserSettings`, behind
   `PATCH /api/me` in `me-routes.ts`); Better Auth makes the rest. `/api/me` has no id in its path,
@@ -96,8 +99,40 @@ docker compose up --build                             # full stack on http://loc
     password and the session are committed by then, and a throw would answer sign-up with an error
     and no cookie. `POST /api/categories/defaults` adds the set for an empty list. Every test that
     signs up starts with 24 categories; `signUpEmpty` in `categories.test.ts` clears them.
-  - Records will refer to categories with `ON DELETE NO ACTION`, not `RESTRICT`: PGlite (Postgres 18)
-    reports `23001` for `RESTRICT` where Postgres 17 reports `23503`.
+  - Records refer to categories with `ON DELETE NO ACTION`, not `RESTRICT`: PGlite (Postgres 18)
+    reports `23001` for `RESTRICT` where Postgres 17 reports `23503`. A category or subcategory
+    with records answers `409 CATEGORY_HAS_RECORDS`.
+- **Records** are one row each in `records` (`records-schema.ts`), a transfer included, so every rule
+  but the date one is a `CHECK` or a key on that row and no write needs a transaction. Every
+  statement on it is in `apps/api/src/records.ts`, owner-scoped like the others. In the code the type
+  is `MoneyRecord`, never `Record`, which TypeScript already has.
+  - **Keys tie a record to its owner's rows.** `(user_id, account_id)` and `(user_id,
+    to_account_id)` reference a unique `(user_id, id)` on `accounts`, and `(user_id, category_kind,
+    category_id)` references the one on `categories`, so another user's account or category, and an
+    income category on an expense, fail in the table too. All three are `ON DELETE NO ACTION`, for
+    the reason above: an account or a category with records answers `409 ACCOUNT_HAS_RECORDS` or
+    `CATEGORY_HAS_RECORDS`. Deleting a user still works, because `records.user_id` cascades.
+  - **`category_kind` copies the category's kind** (`expense` for an expense and a refund, `income`
+    for income, null for a transfer) so a key can check it. `records_shape_check` keeps it true and
+    holds the shape of each kind. It tests `category_kind` for null before comparing it: a null
+    comparison lets a `CHECK` through and a key is not checked while a column is null.
+  - **Amounts are positive** (`records_amount_check`, 1 to `MAX_AMOUNT_MINOR`) and the kind gives the
+    direction: an expense and a transfer out lower a balance, an income, a refund and a transfer in
+    raise it. A transfer's `amountMinor` is what left and `toAmountMinor` what arrived; one currency
+    means the same amount, and the API fills it in.
+  - **A record's date is after both accounts' opening dates**, which a `CHECK` cannot see, so the API
+    keeps it: `accountsForRecord` reads the accounts for the write (`409 BEFORE_OPENING_DATE`), and
+    `updateAccount` refuses an opening date on or after a record in the same statement as the update
+    (`409 RECORDS_BEFORE_OPENING_DATE`). A date is at most a year after today (`latestRecordDate` in
+    shared; the form and the API both use it).
+  - **The balance is an expression**, `balanceMinor` in `accounts.ts`: the opening balance plus two
+    correlated sums over `records`, one per account column, each over `date > opening_date`. In a
+    select from one table Drizzle drops the table name from columns written directly in a selected
+    `sql`, so each sum is its own nested `sql` (`sentSum`, `receivedSum`): inline,
+    `"account_id" = "id"` would compare two columns of `records`. `sum()` over `bigint` returns
+    `numeric`, which both drivers return as text, so the expression needs `.mapWith(Number)`.
+  - The `CHECK` lists for kinds and amounts are written out in the table file, with tests that keep
+    them equal to `RECORD_KINDS` and `MAX_AMOUNT_MINOR`.
 - **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
   (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
   A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
@@ -121,8 +156,8 @@ docker compose up --build                             # full stack on http://loc
     device could erase a user. The hook refuses it unless the body has a password
     (`400 PASSWORD_REQUIRED`). A rate-limit rule allows 3 tries per 10 s, as `/change-password`
     has by default. Both run only when `NODE_ENV` is `production`, so tests cannot reach the `429`.
-    Deleting a user also deletes their money accounts and categories, because `accounts.user_id` and
-    `categories.user_id` cascade.
+    Deleting a user also deletes their money accounts, categories and records, because
+    `accounts.user_id`, `categories.user_id` and `records.user_id` cascade.
 - **API tests run on PGlite**, Postgres compiled to WebAssembly, so they need no server.
   `await buildTestApp()` in `apps/api/test/support.ts` gives each test its own copy of a database
   that has every migration applied, and closes it with the app. Remember:
@@ -171,6 +206,10 @@ docker compose up --build                             # full stack on http://loc
   - A change that drops one table and adds another needs two runs: drop and generate, then add
     and generate. In one run drizzle-kit asks whether the table was renamed; without a terminal
     that question fails and drizzle-kit still exits 0. Check that the SQL file exists.
+  - drizzle-kit writes a new unique constraint after the keys that need it, and the migration then
+    fails with `42830`. When a change adds a unique constraint and a key to it, read the SQL and
+    move the constraint above the key, if no database has applied the file yet (`0005` did this for
+    `accounts`).
   - The auth tables (`users`, `sessions`, `auth_accounts`, `verifications`) live in
     `src/db/auth-schema.ts`, which `pnpm auth:generate` writes from the options in
     `src/auth.ts` (read through `apps/api/auth.cli.ts`). Never edit it by hand. Both auth scripts
@@ -178,7 +217,8 @@ docker compose up --build                             # full stack on http://loc
   - Money accounts are the `accounts` table (`accounts-schema.ts`); Better Auth's sign-in methods
     are `auth_accounts`. In code and docs, "account" means a money account: say "user" or
     "sign-in" for the other. (The sign-up screens still say "Create an account".)
-  - Categories are the `categories` table (`categories-schema.ts`).
+  - Categories are the `categories` table (`categories-schema.ts`), and records the `records` table
+    (`records-schema.ts`).
   - The account types in the table's `CHECK` are written out, not imported from `ACCOUNT_TYPES`,
     because drizzle-kit does not load `@extracker/shared` from source. A test keeps the two lists
     equal; change both.
@@ -187,8 +227,10 @@ docker compose up --build                             # full stack on http://loc
   Keep fetching out of components (`health.ts` fetches, `HealthStatus.tsx` only renders) so
   both stay testable this way. Pages with hooks export a props-only view for the tests
   (`LoginPage` and `LoginView`, `AccountsPage` and `AccountsView`, `CategorySettings` and
-  `CategorySettingsView`), and `AuthGate` has no hooks so
-  tests can call it directly. `renderToStaticMarkup` writes `noValidate` and orders attributes its
+  `CategorySettingsView`, `RecordsPage` and `RecordsView`), and `AuthGate` has no hooks so
+  tests can call it directly. A container that only combines queries is tested by rendering it with a
+  seeded `QueryClient`, since server rendering fetches nothing (`LatestRecordsCard`, the account
+  page's records); give the client `retryOnMount: false` to show a failed query, or it shows loading. `renderToStaticMarkup` writes `noValidate` and orders attributes its
   own way, so match patterns, not whole tags.
 - **Signed-in pages go inside the `RequireUser` route** in `apps/web/src/App.tsx`, and read the
   user with `useCurrentUser()`. `RequireUser` asks `GET /api/me`: a 401 sends people to
@@ -208,6 +250,15 @@ docker compose up --build                             # full stack on http://loc
   development, and a `close()` would fire the close event and navigate away at once. After a save,
   await the list's invalidation before navigating to the new account, or the page does not find it
   and redirects.
+  - **The record form is a drawer on any page.** `RecordDrawerHost` in `SignedIn`
+    (`RequireUser.tsx`) opens it from the search parameters `record` (`new` or an id),
+    `record-kind` and `record-account`, so it opens over the page that is showing and keeps that
+    page's own parameters (`month`, `account`, `kind`). Every parameter of the drawer starts with
+    `record`, and `drawerSearch` and `withoutDrawer` in `record-form.ts` are the only code that adds
+    or removes them. Closing replaces the address. React Router updates the location after the
+    click that asked, so a `close()` that runs late must use the latest address (`latestClose` in
+    `RecordFormState`), not the one its closure saw, or it puts back what a page had just redirected
+    away from. Search text on the Records tab is page state, never an address parameter.
 - **The browser enforces a strict Content-Security-Policy** (`apps/web/nginx/security-headers.conf`):
   only same-origin scripts, styles and fonts, and no inline `<style>`, `style="…"` in HTML, or
   `eval`. Put styles in `apps/web/src/styles/`. The designs draw some layouts with inline
