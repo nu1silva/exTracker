@@ -806,6 +806,71 @@ describe('an archived account (D5)', () => {
   });
 });
 
+describe('an archived category (D9)', () => {
+  const archive = (s: Setup, id: string) => call(s.app, 'POST', `/api/categories/${id}/archive`, s.cookie);
+
+  it('is refused for a new record, and so is a subcategory of one, with 409 CATEGORY_ARCHIVED', async () => {
+    const s = await setup();
+    const takeaway = (await categoriesOf(s.app, s.cookie)).find((c) => c.name === 'Restaurants');
+    await archive(s, s.creditCard.id);
+    await archive(s, s.food.id);
+
+    for (const categoryId of [s.creditCard.id, s.food.id, s.groceries.id, takeaway?.id]) {
+      const response = await post(s, expense(s, { categoryId }));
+      expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CATEGORY_ARCHIVED']);
+    }
+    expect(await s.db.select().from(records)).toHaveLength(0);
+  });
+
+  it('still answers 404 for one of the wrong kind or another user’s, not 409', async () => {
+    const s = await setup();
+    await archive(s, s.salary.id);
+    await call(s.app, 'POST', `/api/categories/${s.alexFood.id}/archive`, s.alexCookie);
+
+    const wrongKind = await post(s, expense(s, { categoryId: s.salary.id }));
+    const theirs = await post(s, expense(s, { categoryId: s.alexFood.id }));
+
+    for (const response of [wrongKind, theirs]) {
+      expect([response.statusCode, errorOf(response).code]).toEqual([404, 'CATEGORY_NOT_FOUND']);
+    }
+  });
+
+  it('stays on a record that has it, which can still be edited', async () => {
+    const s = await setup();
+    const record = await addRecord(s, expense(s, { categoryId: s.groceries.id }));
+    await archive(s, s.food.id);
+
+    const response = await call(s.app, 'PUT', `/api/records/${record.id}`, s.cookie, expense(s, { categoryId: s.groceries.id, amountMinor: 999, description: 'Corrected' }));
+
+    expect(response.statusCode).toBe(200);
+    expect(moneyRecordSchema.parse(response.json())).toMatchObject({ categoryId: s.groceries.id, amountMinor: 999, description: 'Corrected' });
+  });
+
+  it('cannot be chosen for a record that had another category, and the record stays as it was', async () => {
+    const s = await setup();
+    const record = await addRecord(s, expense(s, { categoryId: s.creditCard.id }));
+    await archive(s, s.food.id);
+
+    const response = await call(s.app, 'PUT', `/api/records/${record.id}`, s.cookie, expense(s, { categoryId: s.groceries.id }));
+
+    expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CATEGORY_ARCHIVED']);
+    expect(moneyRecordSchema.parse((await call(s.app, 'GET', `/api/records/${record.id}`, s.cookie)).json())).toEqual(record);
+  });
+
+  it("answers 404, not 409, for another user's record with an archived category in the body", async () => {
+    const s = await setup();
+    const record = await addRecord(s, expense(s));
+    const alexList = await categoriesOf(s.app, s.alexCookie);
+    const alexGroceries = alexList.find((c) => c.name === 'Groceries');
+    await call(s.app, 'POST', `/api/categories/${s.alexFood.id}/archive`, s.alexCookie);
+    const body = { kind: 'expense', date: '2026-11-24', accountId: s.alexAccount.id, amountMinor: 1, categoryId: alexGroceries?.id };
+
+    const response = await call(s.app, 'PUT', `/api/records/${record.id}`, s.alexCookie, body);
+
+    expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+  });
+});
+
 describe('deleting an account or a category that has records (D12)', () => {
   it('answers 409 ACCOUNT_HAS_RECORDS for an account on either side of a transfer, and deletes nothing', async () => {
     const s = await setup();

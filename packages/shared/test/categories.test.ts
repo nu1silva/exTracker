@@ -10,6 +10,7 @@ import {
   categoryKindSchema,
   categoryNameSchema,
   categorySchema,
+  mergeCategoryInputSchema,
   createCategoryInputSchema,
   updateCategoryInputSchema,
 } from '../src/categories.ts';
@@ -162,6 +163,23 @@ describe('updateCategoryInputSchema', () => {
     expect(firstIssue(updateCategoryInputSchema.safeParse({ name: '  ' }))).toBe('name: Enter a name');
     expect(firstIssue(updateCategoryInputSchema.safeParse({ color: 'red' }))).toBe('color: Choose a color');
     expect(updateCategoryInputSchema.safeParse({ color: null }).success).toBe(false);
+  });
+});
+
+describe('mergeCategoryInputSchema', () => {
+  it('takes the id of the category that receives the records', () => {
+    expect(mergeCategoryInputSchema.parse({ intoId: parentId })).toEqual({ intoId: parentId });
+  });
+
+  it('needs a uuid', () => {
+    expect(firstIssue(mergeCategoryInputSchema.safeParse({}))).toBe('intoId: Choose a category');
+    expect(firstIssue(mergeCategoryInputSchema.safeParse({ intoId: 'food' }))).toBe('intoId: Choose a category');
+    expect(mergeCategoryInputSchema.safeParse({ intoId: null }).success).toBe(false);
+  });
+
+  it('is strict', () => {
+    expect(mergeCategoryInputSchema.safeParse({ intoId: parentId, userId: parentId }).success).toBe(false);
+    expect(mergeCategoryInputSchema.safeParse({ intoId: parentId, id: parentId }).success).toBe(false);
   });
 });
 

@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, lte, not, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, not, or, sql, type SQL } from 'drizzle-orm';
 import { latestRecordDate, type MoneyRecord, type RecordInput, type RecordKind, type RecordsQuery } from '@extracker/shared';
 import { accountsForRecord, type RecordAccount } from './accounts.ts';
 import type { DrizzleDb } from './db/client.ts';
-import { accounts, records } from './db/schema.ts';
+import { categoryForRecord } from './categories.ts';
+import { accounts, categories, records } from './db/schema.ts';
 import { constraintOf } from './db-error.ts';
 import { httpError } from './http-error.ts';
 
@@ -14,6 +15,10 @@ import { httpError } from './http-error.ts';
 
 function accountArchived() {
   return httpError(409, 'ACCOUNT_ARCHIVED', 'This account is archived. Restore it to add records to it or change them.');
+}
+
+function categoryArchived() {
+  return httpError(409, 'CATEGORY_ARCHIVED', 'This category is archived. Restore it in Settings to use it for new records.');
 }
 
 // Whether the record is on an archived account, on either side of a transfer. Its own `sql`, so it
@@ -94,11 +99,19 @@ function fieldsFromInput(input: RecordInput, toAmountMinor: number | null) {
   };
 }
 
+/** What the checks found that the write needs. */
+interface CheckedInput {
+  /** What a transfer's amount received is: the one sent, when both accounts have one currency. */
+  toAmountMinor: number | null;
+  /** Whether the category is archived in effect (D9): refused for a new record, kept by an old one. */
+  categoryArchived: boolean;
+}
+
 /**
- * The rules that need the record's accounts (D2, D7), after the one that needs nothing (D21). Returns
- * what the transfer's amount received is: the one sent, when both accounts have one currency.
+ * The rules that need the record's accounts (D2, D5, D7) and its category (D9), after the one that
+ * needs nothing (D21).
  */
-async function checkInput(db: DrizzleDb, userId: string, input: RecordInput, now: Date): Promise<number | null> {
+async function checkInput(db: DrizzleDb, userId: string, input: RecordInput, now: Date): Promise<CheckedInput> {
   if (input.date > latestAllowedDate(now)) {
     throw httpError(400, 'INVALID_INPUT', 'date: Choose a date within a year from today');
   }
@@ -122,17 +135,26 @@ async function checkInput(db: DrizzleDb, userId: string, input: RecordInput, now
     );
   }
 
-  if (input.kind !== 'transfer') return null;
+  if (input.kind !== 'transfer') {
+    const category = await categoryForRecord(db, userId, input.categoryId, input.kind === 'income' ? 'income' : 'expense');
+    if (!category) throw categoryNotFound();
+    return { toAmountMinor: null, categoryArchived: category.archived };
+  }
+
   const [from, to] = chosen;
   if (from?.currency !== to?.currency) {
     if (input.toAmountMinor === undefined) throw httpError(400, 'INVALID_INPUT', 'toAmountMinor: Enter the amount received');
-    return input.toAmountMinor;
+    return { toAmountMinor: input.toAmountMinor, categoryArchived: false };
   }
   // One currency: what arrives is what was sent. Fees are an expense of their own.
   if (input.toAmountMinor !== undefined && input.toAmountMinor !== input.amountMinor) {
     throw httpError(400, 'INVALID_INPUT', 'toAmountMinor: A transfer in one currency arrives as sent');
   }
-  return input.amountMinor;
+  return { toAmountMinor: input.amountMinor, categoryArchived: false };
+}
+
+function categoryNotFound() {
+  return httpError(404, 'CATEGORY_NOT_FOUND', 'Category not found, or not for this kind of record');
 }
 
 /**
@@ -147,9 +169,7 @@ function writeError(error: unknown): unknown {
   if (constraint === 'records_account_fk' || constraint === 'records_to_account_fk') {
     return httpError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
   }
-  if (constraint === 'records_category_fk') {
-    return httpError(404, 'CATEGORY_NOT_FOUND', 'Category not found, or not for this kind of record');
-  }
+  if (constraint === 'records_category_fk') return categoryNotFound();
   return error;
 }
 
@@ -159,7 +179,8 @@ export async function createRecord(
   input: RecordInput,
   now: Date = new Date(),
 ): Promise<MoneyRecord> {
-  const toAmountMinor = await checkInput(db, userId, input, now);
+  const { toAmountMinor, categoryArchived: archived } = await checkInput(db, userId, input, now);
+  if (archived) throw categoryArchived();
   try {
     const [row] = await db
       .insert(records)
@@ -172,7 +193,11 @@ export async function createRecord(
   }
 }
 
-/** Replaces every field. Undefined when the record is not this user's or does not exist; the two look the same. */
+/**
+ * Replaces every field. Undefined when the record is not this user's or does not exist; the two look
+ * the same. A record on an archived account answers 409 (D5). An archived category may stay on the
+ * record that has it, but not be chosen for it (D9).
+ */
 export async function replaceRecord(
   db: DrizzleDb,
   userId: string,
@@ -180,28 +205,36 @@ export async function replaceRecord(
   input: RecordInput,
   now: Date = new Date(),
 ): Promise<MoneyRecord | undefined> {
-  const toAmountMinor = await checkInput(db, userId, input, now);
+  const { toAmountMinor, categoryArchived: archived } = await checkInput(db, userId, input, now);
   const owned = and(eq(records.id, id), eq(records.userId, userId));
+  const keepsCategory = archived && input.kind !== 'transfer' ? eq(records.categoryId, input.categoryId) : undefined;
   const [row] = await db
     .update(records)
     .set(fieldsFromInput(input, toAmountMinor))
-    .where(and(owned, not(touchesArchivedAccount)))
+    .where(and(owned, not(touchesArchivedAccount), keepsCategory))
     .returning(columns)
     .catch((error: unknown) => {
       throw writeError(error);
     });
   if (row) return toMoneyRecord(row);
-  await refuseFrozen(db, owned);
-  return undefined;
+
+  // No row: no such record of this user, one on an archived account, or a new archived category.
+  const frozen = await recordOnArchivedAccount(db, owned);
+  if (frozen === undefined) return undefined;
+  throw keepsCategory && !frozen ? categoryArchived() : accountArchived();
 }
 
 /**
- * Called when a write on one record found no row: throws 409 when the record is there but on an
- * archived account, and returns when there is no such record of this user.
+ * Whether the record is on an archived account, for a write on it that found no row. Undefined when
+ * there is no such record of this user. `touchesArchivedAccount` is its own `sql` inside the selected
+ * one, so Drizzle keeps its table names.
  */
-async function refuseFrozen(db: DrizzleDb, owned: ReturnType<typeof and>) {
-  const [frozen] = await db.select({ id: records.id }).from(records).where(and(owned, touchesArchivedAccount));
-  if (frozen) throw accountArchived();
+async function recordOnArchivedAccount(db: DrizzleDb, owned: SQL | undefined): Promise<boolean | undefined> {
+  const [row] = await db
+    .select({ frozen: sql<boolean>`${touchesArchivedAccount}` })
+    .from(records)
+    .where(owned);
+  return row?.frozen;
 }
 
 /** Whether a record was deleted. A record on an archived account cannot be: 409 (D5). */
@@ -212,6 +245,26 @@ export async function deleteRecord(db: DrizzleDb, userId: string, id: string): P
     .where(and(owned, not(touchesArchivedAccount)))
     .returning({ id: records.id });
   if (deleted.length > 0) return true;
-  await refuseFrozen(db, owned);
-  return false;
+  // The record was there but on an archived account, or it is not this user's.
+  if ((await recordOnArchivedAccount(db, owned)) === undefined) return false;
+  throw accountArchived();
+}
+
+/**
+ * Moves every record of a category and of its subcategories to another category (D4, D10), and
+ * answers how many moved. `category_kind` stays: the merge checks that the target has the same kind,
+ * and `records_category_fk` checks it again. Records of archived accounts move too, because a category
+ * never moves a balance (D5). Only for a merge's transaction.
+ */
+export async function moveCategoryRecords(db: DrizzleDb, userId: string, fromId: string, intoId: string): Promise<number> {
+  const fromAndItsSubcategories = db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.userId, userId), or(eq(categories.id, fromId), eq(categories.parentId, fromId))));
+  const moved = await db
+    .update(records)
+    .set({ categoryId: intoId })
+    .where(and(eq(records.userId, userId), inArray(records.categoryId, fromAndItsSubcategories)))
+    .returning({ id: records.id });
+  return moved.length;
 }
