@@ -471,7 +471,9 @@ Each step is one commit and leaves `pnpm test`, `pnpm typecheck` and `pnpm build
      `…_HAS_RECORDS` answers, the shape `CHECK`, amounts positive with the kind giving the
      direction, the `CHECK` lists written out with tests; `MoneyRecord`, not `Record`; the balance
      expression and `sum()` returning `numeric`; the opening-date rule as the API's (the read in
-     `accountsForRecord`, the check in `updateAccount`); a query lives in the file of its
+     `accountsForRecord`, the check in `updateAccount`); that in a select from one table Drizzle
+     drops the table name from columns written directly in a selected `sql`, so a correlated
+     subquery is its own nested `sql` (`sentSum` and `receivedSum` in `accounts.ts`); a query lives in the file of its
      statement's table, and a subquery goes with its statement (the wording of the `accounts` rule
      changes to say so); under Migrations, that drizzle-kit writes a new unique constraint after the
      keys that need it, so the SQL is read and the constraint moved first; the record drawer as search parameters on any page, all starting with
