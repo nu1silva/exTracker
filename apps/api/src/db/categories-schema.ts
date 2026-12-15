@@ -3,7 +3,7 @@ import { check, foreignKey, pgTable, text, timestamp, unique, uniqueIndex, uuid 
 import { users } from './auth-schema.ts';
 
 // What a person calls the places their money goes. Two levels in one table: a category, and
-// subcategories that point at it with parent_id. Nothing refers to a category yet; records will.
+// subcategories that point at it with parent_id. Records refer to them.
 export const categories = pgTable(
   'categories',
   {

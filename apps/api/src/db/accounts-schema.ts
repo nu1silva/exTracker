@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, check, date, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, date, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { users } from './auth-schema.ts';
 
 // Where a person's money is kept. Better Auth's sign-in methods are `auth_accounts`.
@@ -38,5 +38,8 @@ export const accounts = pgTable(
     // Names are unique per user, ignoring case. The index also serves the list query, which
     // starts with user_id.
     uniqueIndex('accounts_user_name_key').on(table.userId, sql`lower(${table.name})`),
+    // The target of the keys from records, which tie a record to its owner's accounts in the table
+    // as well as in the API. `id` alone is already unique; Postgres wants the pair to point at.
+    unique('accounts_user_id_key').on(table.userId, table.id),
   ],
 );
