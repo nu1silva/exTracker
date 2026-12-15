@@ -6,6 +6,8 @@ import { AppShell } from './AppShell.tsx';
 import { AuthGate } from './AuthGate.tsx';
 import { authClient } from './auth-client.ts';
 import { meQuery } from './me.ts';
+import { RecordDrawerHost } from './RecordForm.tsx';
+import { drawerSearch } from './record-form.ts';
 
 /** Layout route for every page that needs a signed-in user. */
 export function RequireUser() {
@@ -22,6 +24,7 @@ export function RequireUser() {
 function SignedIn({ user }: { user: MeResponse }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -41,9 +44,19 @@ function SignedIn({ user }: { user: MeResponse }) {
     queryClient.clear();
   }
 
+  // The form opens over the page that is open, so the link keeps its address and adds the drawer's.
+  const addRecordTo = `${location.pathname}${drawerSearch(new URLSearchParams(location.search), { mode: 'new', kind: 'expense', accountId: null })}`;
+
   return (
-    <AppShell user={user} onSignOut={() => void signOut()} signingOut={signingOut} signOutError={signOutError}>
+    <AppShell
+      user={user}
+      addRecordTo={addRecordTo}
+      onSignOut={() => void signOut()}
+      signingOut={signingOut}
+      signOutError={signOutError}
+    >
       <Outlet context={user} />
+      <RecordDrawerHost user={user} />
     </AppShell>
   );
 }

@@ -95,6 +95,16 @@
 .ex .delete-confirm { display: flex; flex-direction: column; gap: 12px; }
 .ex .delete-confirm p { margin: 0; }
 
+/* The record form, from docs/designs/v1/parts/record-form.js, which draws these with inline styles.
+   The kinds are the design's segmented control in four equal columns. */
+.ex .record-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ex .record-kinds button { padding: 0 4px; }
+.ex .record-amount-box { display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; border-radius: 14px; background: var(--ground); }
+.ex .record-amount-row { display: flex; align-items: baseline; gap: 10px; }
+.ex .record-amount { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; font-size: 48px; outline-offset: 6px; }
+.ex .record-currency { font-size: 20px; font-weight: 600; color: var(--text-3); }
+.ex .record-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 16px; }
+
 /* Dashboard cards */
 .ex .dashboard-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 24px; align-items: start; }
 .ex .accounts-card { display: flex; flex-direction: column; gap: 10px; }

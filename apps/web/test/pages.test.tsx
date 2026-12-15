@@ -85,7 +85,7 @@ describe('SignupView', () => {
 describe('AppShell', () => {
   it("shows the user's initials and a Sign out control", () => {
     const html = render(
-      <AppShell user={user} onSignOut={() => {}} signingOut={false} signOutError={null}>
+      <AppShell user={user} addRecordTo="/?record=new" onSignOut={() => {}} signingOut={false} signOutError={null}>
         <p>page</p>
       </AppShell>,
     );
@@ -98,11 +98,26 @@ describe('AppShell', () => {
     );
   });
 
+  it('has an Add record link, before the avatar, that opens the form over the current page', () => {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/accounts']}>
+          <AppShell user={user} addRecordTo="/accounts?record=new" onSignOut={() => {}} signingOut={false} signOutError={null}>
+            <p>page</p>
+          </AppShell>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(html).toMatch(/<a [^>]*class="btn btn-primary"[^>]*>Add record<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/accounts\?record=new"[^>]*>Add record<\/a>/);
+    expect(html.indexOf('>Add record</a>')).toBeLessThan(html.indexOf('class="avatar"'));
+  });
+
   it('marks Settings as the current page on the settings address', () => {
     const html = renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={['/settings']}>
-          <AppShell user={user} onSignOut={() => {}} signingOut={false} signOutError={null}>
+          <AppShell user={user} addRecordTo="/?record=new" onSignOut={() => {}} signingOut={false} signOutError={null}>
             <p>page</p>
           </AppShell>
         </MemoryRouter>
@@ -117,7 +132,7 @@ describe('AppShell', () => {
       const html = renderToStaticMarkup(
         <QueryClientProvider client={new QueryClient()}>
           <MemoryRouter initialEntries={[path]}>
-            <AppShell user={user} onSignOut={() => {}} signingOut={false} signOutError={null}>
+            <AppShell user={user} addRecordTo="/?record=new" onSignOut={() => {}} signingOut={false} signOutError={null}>
               <p>page</p>
             </AppShell>
           </MemoryRouter>

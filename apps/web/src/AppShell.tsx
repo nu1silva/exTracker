@@ -5,6 +5,8 @@ import { Logo } from './Logo.tsx';
 
 interface AppShellProps {
   user: MeResponse;
+  /** Opens the record form over the current page. */
+  addRecordTo: string;
   onSignOut: () => void;
   signingOut: boolean;
   signOutError: string | null;
@@ -21,7 +23,7 @@ export function initials(name: string, email: string): string {
 }
 
 /** The header from the v1 designs, with only the tabs that lead somewhere. */
-export function AppShell({ user, onSignOut, signingOut, signOutError, children }: AppShellProps) {
+export function AppShell({ user, addRecordTo, onSignOut, signingOut, signOutError, children }: AppShellProps) {
   return (
     <>
       <div className="app-header">
@@ -41,6 +43,9 @@ export function AppShell({ user, onSignOut, signingOut, signOutError, children }
             </NavLink>
           </nav>
           <div className="account">
+            <Link to={addRecordTo} className="btn btn-primary">
+              Add record
+            </Link>
             <button type="button" className="avatar" popoverTarget="account-menu" aria-label={`${user.name}, account`}>
               {initials(user.name, user.email)}
             </button>

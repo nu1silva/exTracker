@@ -12,6 +12,15 @@ import {
   updateCategory,
 } from '../src/categories.ts';
 import { fetchMe, updateMe } from '../src/me.ts';
+import {
+  createRecord,
+  deleteRecord,
+  fetchRecord,
+  fetchRecords,
+  recordQuery,
+  recordsQuery,
+  replaceRecord,
+} from '../src/records.ts';
 
 const respond = (status: number, body: unknown) => async () =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -383,5 +392,142 @@ describe('addDefaultCategories', () => {
       status: 409,
       body: { code: 'CATEGORY_NAME_TAKEN' },
     });
+  });
+});
+
+const moneyRecord = {
+  id: '9a1d2c3b-4a59-4e6f-8d7c-0a1b2c3d4e5f',
+  kind: 'expense',
+  date: '2026-11-24',
+  description: 'Albert Heijn',
+  accountId: account.id,
+  amountMinor: 6100,
+  categoryId: category.id,
+  toAccountId: null,
+  toAmountMinor: null,
+};
+const recordInput = {
+  kind: 'expense',
+  date: '2026-11-24',
+  accountId: account.id,
+  amountMinor: 6100,
+  description: 'Albert Heijn',
+  categoryId: category.id,
+} as const;
+
+describe('fetchRecords', () => {
+  it('asks for the period in the query string and parses the list', async () => {
+    const { calls, fetchImpl } = recording(200, { records: [moneyRecord] });
+
+    await expect(fetchRecords({ from: '2026-11-01', to: '2026-11-30' }, undefined, fetchImpl)).resolves.toEqual({
+      records: [moneyRecord],
+    });
+
+    expect(calls[0]?.url).toBe('/api/records?from=2026-11-01&to=2026-11-30');
+    expect(calls[0]?.init.method).toBeUndefined();
+  });
+
+  it('throws UnauthorizedError for a 401, and an error for a body that is not a list of records', async () => {
+    const range = { from: '2026-11-01', to: '2026-11-30' };
+    await expect(fetchRecords(range, undefined, respond(401, apiError('UNAUTHORIZED')))).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    await expect(fetchRecords(range, undefined, respond(200, { records: [{ ...moneyRecord, kind: 'adjustment' }] }))).rejects.toThrow();
+    await expect(fetchRecords(range, undefined, respond(200, { records: [{ ...moneyRecord, amountMinor: 0 }] }))).rejects.toThrow();
+  });
+});
+
+describe('fetchRecord', () => {
+  it('reads one record by its id, and an error body becomes ApiRequestError', async () => {
+    const { calls, fetchImpl } = recording(200, moneyRecord);
+    await expect(fetchRecord(moneyRecord.id, undefined, fetchImpl)).resolves.toEqual(moneyRecord);
+    expect(calls[0]?.url).toBe(`/api/records/${moneyRecord.id}`);
+
+    const error = await fetchRecord(moneyRecord.id, undefined, respond(404, apiError('NOT_FOUND'))).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect(error).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } });
+  });
+
+  it('writes a path-breaking id as one path segment', async () => {
+    const { calls, fetchImpl } = recording(404, apiError('NOT_FOUND'));
+    await fetchRecord('../accounts', undefined, fetchImpl).catch(() => undefined);
+    expect(calls[0]?.url).toBe('/api/records/..%2Faccounts');
+  });
+});
+
+describe('the record queries', () => {
+  it('start with ["records"], so one invalidation reaches all of them', () => {
+    expect(recordsQuery({ from: '2026-11-01', to: '2026-11-30' }).queryKey).toEqual(['records', '2026-11-01', '2026-11-30']);
+    expect(recordQuery(moneyRecord.id).queryKey).toEqual(['records', 'one', moneyRecord.id]);
+  });
+
+  it('never retry a 401, and retry another error once', () => {
+    for (const options of [recordsQuery({ from: '2026-11-01', to: '2026-11-30' }), recordQuery(moneyRecord.id)]) {
+      const retry = options.retry as (failureCount: number, error: Error) => boolean;
+      expect(retry(0, new UnauthorizedError())).toBe(false);
+      expect(retry(0, new Error('down'))).toBe(true);
+      expect(retry(1, new Error('down'))).toBe(false);
+    }
+  });
+
+  it('does not ask again for a record that is not there', () => {
+    const retry = recordQuery(moneyRecord.id).retry as (failureCount: number, error: Error) => boolean;
+    expect(retry(0, new ApiRequestError(404, { code: 'NOT_FOUND', message: 'x' }))).toBe(false);
+    expect(retry(0, new ApiRequestError(500, { code: 'INTERNAL_SERVER_ERROR', message: 'x' }))).toBe(true);
+  });
+});
+
+describe('createRecord', () => {
+  it('sends a JSON POST and parses the record', async () => {
+    const { calls, fetchImpl } = recording(201, moneyRecord);
+
+    await expect(createRecord(recordInput, fetchImpl)).resolves.toEqual(moneyRecord);
+
+    expect(calls[0]?.url).toBe('/api/records');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBe('application/json');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(recordInput);
+  });
+
+  it('turns an error body into ApiRequestError, and a 401 into UnauthorizedError', async () => {
+    const error = await createRecord(recordInput, respond(409, apiError('BEFORE_OPENING_DATE'))).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect(error).toMatchObject({ status: 409, body: { code: 'BEFORE_OPENING_DATE' } });
+    await expect(createRecord(recordInput, respond(401, apiError('UNAUTHORIZED')))).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+});
+
+describe('replaceRecord', () => {
+  it('sends the whole record with PUT', async () => {
+    const { calls, fetchImpl } = recording(200, moneyRecord);
+
+    await expect(replaceRecord(moneyRecord.id, recordInput, fetchImpl)).resolves.toEqual(moneyRecord);
+
+    expect(calls[0]?.url).toBe(`/api/records/${moneyRecord.id}`);
+    expect(calls[0]?.init.method).toBe('PUT');
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBe('application/json');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(recordInput);
+  });
+});
+
+describe('deleteRecord', () => {
+  it('sends a DELETE with no body and no content-type, and accepts the 204', async () => {
+    const { calls, fetchImpl } = recording(204);
+
+    await expect(deleteRecord(moneyRecord.id, fetchImpl)).resolves.toBeUndefined();
+
+    expect(calls[0]?.url).toBe(`/api/records/${moneyRecord.id}`);
+    expect(calls[0]?.init.method).toBe('DELETE');
+    expect(calls[0]?.init.body).toBeUndefined();
+    // The API refuses a body that is labelled JSON and empty.
+    expect(headerOf(calls[0]?.init ?? {}, 'content-type')).toBeNull();
+  });
+
+  it('throws ApiRequestError for a 404', async () => {
+    await expect(deleteRecord(moneyRecord.id, recording(404, apiError('NOT_FOUND')).fetchImpl)).rejects.toBeInstanceOf(
+      ApiRequestError,
+    );
   });
 });
