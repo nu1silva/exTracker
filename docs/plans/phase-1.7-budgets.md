@@ -1,8 +1,9 @@
 # Phase 1.7: Budgets
 
-- **Status:** Draft. Questions 1 to 3 were settled by the project owner on 2026-12-16; question 4
-  was dropped, because question 1's answer decides it (D5). Reviewed with `/review-plan` once on
-  2026-12-16 and revised: no blockers; the eight findings are applied
+- **Status:** Built on `feature/budgets` (steps 1 to 6), and checked end to end on 2026-12-16
+  (below). Questions 1 to 3 were settled by the project owner on 2026-12-16; question 4 was dropped,
+  because question 1's answer decides it (D5). Reviewed with `/review-plan` once on 2026-12-16 and
+  revised: no blockers; the eight findings were applied
 - **Date:** 2026-12-16
 - **Branch:** `feature/budgets`
 
@@ -456,6 +457,77 @@ with accounts in EUR and USD, the suggested categories and records over the last
 17. `docker compose logs api` has no names, descriptions or amounts.
 
 In development, repeat 2, 3, 10 and 12 on port 5173, where `StrictMode` runs effects twice.
+
+### Result of the check
+
+Run on 2026-12-16, after steps 1 to 6, in a Compose project of its own (`-p e2e17`, its own env
+file, port 18087, sign-up open), so the `extracker` volume and `.env` were not used. The database
+was started first and migrations `0000` to `0006` were applied to it. Two users were then given
+three accounts (EUR and USD), the suggested categories and 69 records over June to December 2026
+through the API of this branch, which ran from source over node-postgres on Postgres 17. The
+project was then built with `docker compose up --build`, so `migrate` met that data. The browser
+was headless Chrome, driven over the DevTools protocol by scripts that are not in the repository.
+
+| Item | Result |
+| --- | --- |
+| 1 | `migrate` exited 0 and eight migrations are recorded (seven before). `\d budgets` and `\d budget_categories` show the primary keys, `budgets_user_id_key`, `budgets_user_name_key`, the limit, currency and `type` checks, the `category_kind` check, and both keys on `ON DELETE CASCADE`. Users, accounts, categories and records read the same before and after, with their checksums. Step 1 had also applied `0007` on a scratch Postgres 17 |
+| 2 | Passed. The name became "Food"; saving closed the drawer onto the budget, selected. €219.00 of €500.00 equals the records, expenses less refunds, with the subcategories |
+| 3 | Passed. The bar was olive (Leisure) then green (Shopping), and the two lines in the breakdown add up to the row's |
+| 4 | Passed. Food showed as "In Food" and Leisure and Shopping as "In Fun money", disabled. With curl, adding Food to Fun money answered `409 CATEGORY_IN_BUDGET` and Fun money was as before |
+| 5 | Passed. A Leisure expense of US$35.00 on the USD account left the row as it was and added "Also US$35.00 in USD, not counted." (en-IE writes `US$`, not `$`) |
+| 6 | Passed. Housing is under Fixed costs with no line and no pace text. The summary read €2,000.00 of limits, €1,570.49 spent and €429.51 left, which adds the three |
+| 7 | Passed. Food at €519.00 of €500.00, after a €300.00 shop: hatched past the limit, "€19.00 over", and "Over the limit" as its pace. The only red texts were the ones that say over, and the only red fill was the hatch stripe |
+| 8 | Passed, by hand from the records on 16 December. The line stands at 16/31 of the track (39.7%) with "16 Dec" above it. Food's pace is €258.06, spent €219.00: "€39.06 under today". The per-day amount is €28.63 for the 15 days until 31 December (€429.51 shared). After a €40.00 concert, Fun money had spent €191.49 against a pace of €154.84: "€36.65 ahead of today". The line ends with the last day-to-day row |
+| 9 | Passed. November has no line and no per-day amount, and the six months read June to November from the records |
+| 10 | Passed. The drawer started with the budget's own values and categories ticked. Fun money became Treats with Leisure only, and its six months were Leisure's alone. Food at €600.00 changed its row, bar and six months (September: over before, under now). Deleting Housing's budget went to `/budgets?month=2026-11`; its old address and its `/edit` went there too. The Housing category and its records were untouched |
+| 11 | Passed. The drawer offered top-level expense categories only. With curl a subcategory, Income and Salary answered `404 CATEGORY_NOT_FOUND`, and nothing was written |
+| 12 | Passed. Archiving Leisure, with Shopping in Treats too, kept the budget with "Leisure · archived", and its spending still included Leisure. Archiving Leisure when it was Treats' only category set the budget aside, closed, with the reason, and out of the bars. Archiving Food moved the Food budget to Set aside. Both were restored |
+| 13 | Passed. Leisure merged into Health left Treats, which kept Shopping. Shopping merged too: Treats had no category (`categoryIds: []`) and showed under Set aside. The moved records counted under Health |
+| 14 | Passed. The dashboard card has the same day-to-day rows, colors, "left" texts and line as the tab, is the first card, and All budgets opens the tab. Its line ends with the row, above the sentence under it |
+| 15 | Passed. The second user's `PATCH` and `DELETE` answered `404` and nothing changed; a budget with the first user's category answered `404 CATEGORY_NOT_FOUND` and none was written; the spending had only the second user's €777.00. Without `Origin`, the writes answered `403` |
+| 16 | No Content-Security-Policy violation, page exception or console error in light and dark. At 1280 and 375 px, no horizontal scroll on `/` and `/budgets` in either theme. The console's only errors were the two `409`s the script asked for (deleting a category that has records, before the move panel) |
+| 17 | 1,664 lines in `docker compose logs api`, 831 of them requests, 176 of those on `/api/budgets`, and none of the budget names, record descriptions or email addresses that were typed. The URLs carry months only |
+
+On the dev server (Vite on port 5173 with `StrictMode`, the API from source on the same Postgres 17),
+the whole browser script ran for a newly seeded user and every check passed except the last one,
+which also counts console errors: it saw a `404` for `/favicon.ico`. The app has no favicon, and
+nginx answers that address with `index.html`, so Compose does not show it. Nothing on this branch
+touches it.
+
+The first run in Compose passed 48 of 53 checks. Five were wrong in the script: `US$35.00` written
+as `$35.00`, two reads of a closed `<details>` with `innerText`, which leaves out what is inside
+(use `textContent`), and a console check that did not expect the two `409`s. The screenshots showed
+one real defect: the line for today ran past the last row, and on the dashboard over the sentence
+below the card's bars. The overlay SVG fell back to 150 px because its grid row was not definite.
+`9ec00f2` gives the row `minmax(0, 1fr)`, and the script now measures the line against the last
+row on both screens. The run above is the second one, on a newly seeded pair, since the first
+pair's categories had been merged away.
+
+Items 12 and 13 depend on order: after item 10 took Shopping out of Treats, Treats holds Leisure
+alone, so archiving Leisure sets the budget aside. Shopping was added back first to check that a
+budget with a second category stays. The plan's item 12 is read that way.
+
+### Deviations from the plan
+
+- `BUDGET_TYPES` was added to shared in step 1, with the table, not in step 2, because the table's
+  `CHECK` test keeps the list equal to it.
+- `categoriesForMerge` became `categoriesById` and `MergeCategory` became `CategoryFacts`, as the
+  plan said.
+- `monthlySpending` sorts its rows in JavaScript, because Postgres and PGlite sort text
+  differently (CLAUDE.md).
+- `MONTH_PATTERN` is re-exported from the web app's `dates.ts`, and the month switch of the
+  Records tab was moved to `MonthNav.tsx` so both tabs use one.
+- The six-month chart draws the shown month in category colors, not in `--now`, so the colors keep
+  their meaning in every chart (the designs' own rule).
+- The hatch is `fill="url(#budget-hatch)"` as an SVG attribute, not a CSS class: `url(#id)` in an
+  external stylesheet is not reliable across browsers.
+- A budget row is a link to the budget.
+
+**Not verified:** any browser other than Chrome, a real phone (375 px was an emulated viewport), a
+screen reader, and the person's own `.env` and data. The invalidation of `['budgets']` after a
+category is deleted or merged (`CategoryForm.tsx`) has no unit test, since there is no jsdom: items
+12 and 13 are its only check. The web build warns that `index` is 556 kB; the warning was not
+compared with the build before this phase.
 
 ## Risks
 
