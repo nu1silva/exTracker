@@ -211,16 +211,16 @@ export async function categoryForRecord(
   return row;
 }
 
-/** What a merge needs to know about a category (D10). */
-export interface MergeCategory {
+/** What a merge (phase 1.6's D10) and a budget (phase 1.7's D2) need to know about a category. */
+export interface CategoryFacts {
   id: string;
   kind: CategoryKind;
   parentId: string | null;
   archived: boolean;
 }
 
-/** The given categories of this user, for the merge's checks. A missing one, or another user's, is absent. */
-export async function categoriesForMerge(db: DrizzleDb, userId: string, ids: string[]): Promise<MergeCategory[]> {
+/** The given categories of this user, for the checks of a merge or a budget. A missing one, or another user's, is absent. */
+export async function categoriesById(db: DrizzleDb, userId: string, ids: string[]): Promise<CategoryFacts[]> {
   const rows = await db
     .select({ id: categories.id, kind: categories.kind, parentId: categories.parentId, archived: archivedInEffect })
     .from(categories)
