@@ -166,6 +166,11 @@
 .ex .card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ex .card-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .ex .card-rows { display: flex; flex-direction: column; }
+.ex .budgets-card { display: flex; flex-direction: column; gap: 10px; }
+.ex .budgets-card p { margin: 0; }
+.ex .budgets-card .budgets-card-note { margin-top: auto; padding-top: 10px; }
+.ex .budgets-card-new { align-self: flex-start; }
+.ex .budgets-card .budget-left { text-align: right; }
 
 @media (max-width: 760px) {
   .ex .account-detail { padding: 18px; }

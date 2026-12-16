@@ -190,4 +190,13 @@ describe('DashboardView', () => {
     expect(html).toContain('Loading your records…');
     expect(html.indexOf('Accounts</h2>')).toBeLessThan(html.indexOf('Latest records</h2>'));
   });
+
+  it('has the Day-to-day budgets card first, before Accounts and Latest records, with a link to the tab', () => {
+    const html = render(<DashboardView user={user} />);
+    expect(html).toContain('<h2 id="dashboard-budgets-title" class="h2">Day-to-day budgets</h2>');
+    expect(html).toContain('href="/budgets"');
+    expect(html).toContain('Loading your budgets…');
+    expect(html.indexOf('Day-to-day budgets</h2>')).toBeLessThan(html.indexOf('Accounts</h2>'));
+    expect(html.indexOf('Day-to-day budgets</h2>')).toBeLessThan(html.indexOf('Latest records</h2>'));
+  });
 });
