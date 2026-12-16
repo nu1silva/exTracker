@@ -94,7 +94,7 @@ describe('AppShell', () => {
     expect(html).toContain('sam@example.com');
     // Dashboard is the current page, then Accounts, Records and Settings.
     expect(html).toMatch(
-      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><a [^>]*href="\/records"[^>]*>Records<\/a><a [^>]*href="\/settings"[^>]*>Settings<\/a><\/nav>/,
+      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><a [^>]*href="\/records"[^>]*>Records<\/a><a [^>]*href="\/budgets"[^>]*>Budgets<\/a><a [^>]*href="\/settings"[^>]*>Settings<\/a><\/nav>/,
     );
   });
 

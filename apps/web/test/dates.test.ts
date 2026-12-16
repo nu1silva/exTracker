@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   MONTH_PATTERN,
   addDays,
+  daysInMonth,
   formatDate,
   formatDay,
+  formatDayMonth,
   formatFullDay,
   formatMonth,
   formatMonthName,
   formatShortDay,
+  formatShortMonth,
   monthOf,
   monthRange,
   shiftMonth,
@@ -214,5 +217,41 @@ describe('formatMonthName and formatShortDay', () => {
   it('give back what they cannot read', () => {
     expect(formatMonthName('soon', 'en-IE')).toBe('soon');
     expect(formatShortDay('soon', 'en-IE')).toBe('soon');
+  });
+});
+
+describe('formatShortMonth, formatDayMonth and daysInMonth', () => {
+  it('write the month in short, and the day with its month, in the language', () => {
+    expect(formatShortMonth('2026-11', 'en-IE')).toBe('Nov');
+    expect(formatShortMonth('2026-05', 'en-IE')).toBe('May');
+    expect(formatShortMonth('2026-11', 'nl-NL')).toBe('nov');
+    expect(formatDayMonth('2026-11-30', 'en-IE')).toBe('30 November');
+    expect(formatDayMonth('2026-11-05', 'en-IE')).toBe('5 November');
+    expect(formatDayMonth('2026-11-30', 'en-US')).toBe('November 30');
+  });
+
+  it.each(['Pacific/Honolulu', 'America/Los_Angeles', 'UTC', 'Europe/Amsterdam', 'Pacific/Kiritimati'])(
+    'name the same month and day in %s',
+    (timeZone) => {
+      process.env.TZ = timeZone;
+      expect(formatShortMonth('2026-01', 'en-IE')).toBe('Jan');
+      expect(formatShortMonth('2026-12', 'en-IE')).toBe('Dec');
+      expect(formatDayMonth('2026-12-31', 'en-IE')).toBe('31 December');
+      expect(formatDayMonth('2026-01-01', 'en-IE')).toBe('1 January');
+    },
+  );
+
+  it('give back what they cannot read', () => {
+    expect(formatShortMonth('soon', 'en-IE')).toBe('soon');
+    expect(formatDayMonth('soon', 'en-IE')).toBe('soon');
+  });
+
+  it('counts the days of a month, a leap February too', () => {
+    expect(daysInMonth('2026-11')).toBe(30);
+    expect(daysInMonth('2026-12')).toBe(31);
+    expect(daysInMonth('2026-02')).toBe(28);
+    expect(daysInMonth('2028-02')).toBe(29);
+    expect(daysInMonth('2100-02')).toBe(28);
+    expect(daysInMonth('2000-02')).toBe(29);
   });
 });

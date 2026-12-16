@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router';
 import { AccountsPage } from './AccountsPage.tsx';
+import { BudgetsPage } from './BudgetsPage.tsx';
 import { DashboardPage } from './DashboardPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { RecordsPage } from './RecordsPage.tsx';
@@ -22,6 +23,11 @@ export function App() {
         {/* The record form is a drawer over any page, opened by search parameters (RecordForm.tsx). */}
         <Route path="records" element={<RecordsPage />} />
         <Route path="records/:id" element={<RecordsPage />} />
+        {/* The budget forms are drawers over the page, each with its own address. */}
+        <Route path="budgets" element={<BudgetsPage />} />
+        <Route path="budgets/new" element={<BudgetsPage drawer="add" />} />
+        <Route path="budgets/:id" element={<BudgetsPage />} />
+        <Route path="budgets/:id/edit" element={<BudgetsPage drawer="edit" />} />
         {/* Each section of Settings is a page. The category drawers are over Categories. */}
         <Route path="settings" element={<Navigate to="/settings/profile" replace />} />
         <Route path="settings/profile" element={<SettingsPage section="profile" />} />

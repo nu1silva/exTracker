@@ -8,6 +8,7 @@ import { ApiRequestError } from './api.ts';
 import { categoriesQuery } from './categories.ts';
 import { formatDay, formatMonth, monthOf, monthRange, shiftMonth, todayIsoDate } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
+import { MonthNav } from './MonthNav.tsx';
 import { RecordFactList } from './RecordFacts.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
 import { KIND_OPTIONS, drawerSearch } from './record-form.ts';
@@ -190,17 +191,7 @@ export function RecordsView(props: RecordsViewProps) {
       </div>
 
       <div className="records-filters">
-        <div className="month-nav" role="group" aria-label="Month">
-          <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => props.onMonth(-1)}>
-            <Chevron direction="left" />
-          </button>
-          <span className="month-label" aria-live="polite">
-            {formatMonth(month, locale)}
-          </span>
-          <button type="button" className="icon-btn" aria-label="Next month" onClick={() => props.onMonth(1)}>
-            <Chevron direction="right" />
-          </button>
-        </div>
+        <MonthNav month={month} locale={locale} onMonth={props.onMonth} />
         {ready && (
           <>
             <label className="label records-account">
@@ -369,13 +360,5 @@ function RecordDetails(
         </>
       )}
     </aside>
-  );
-}
-
-function Chevron({ direction }: { direction: 'left' | 'right' }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={direction === 'left' ? 'm12 5-5 5 5 5' : 'm8 5 5 5-5 5'} />
-    </svg>
   );
 }
