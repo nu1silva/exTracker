@@ -51,8 +51,8 @@ export function addDays(isoDate: string, days: number): string {
   return isoDateOf(date);
 }
 
-/** A month as it is written in an address: "2026-11". The Records tab shows one at a time. */
-export const MONTH_PATTERN = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
+/** A month as it is written in an address: "2026-11". The one pattern is in shared, which the API reads queries with. */
+export { MONTH_PATTERN } from '@extracker/shared';
 
 /** "2026-11" for "2026-11-24". */
 export function monthOf(isoDate: string): string {

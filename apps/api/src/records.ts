@@ -1,5 +1,13 @@
-import { and, desc, eq, gte, inArray, lte, not, or, sql, type SQL } from 'drizzle-orm';
-import { latestRecordDate, type MoneyRecord, type RecordInput, type RecordKind, type RecordsQuery } from '@extracker/shared';
+import { and, desc, eq, gte, inArray, lt, lte, not, or, sql, type SQL } from 'drizzle-orm';
+import {
+  latestRecordDate,
+  type MoneyRecord,
+  type RecordInput,
+  type RecordKind,
+  type RecordsQuery,
+  type SpendingQuery,
+  type SpendingRow,
+} from '@extracker/shared';
 import { accountsForRecord, type RecordAccount } from './accounts.ts';
 import type { DrizzleDb } from './db/client.ts';
 import { categoryForRecord } from './categories.ts';
@@ -267,4 +275,49 @@ export async function moveCategoryRecords(db: DrizzleDb, userId: string, fromId:
     .where(and(eq(records.userId, userId), inArray(records.categoryId, fromAndItsSubcategories)))
     .returning({ id: records.id });
   return moved.length;
+}
+
+// The month a record is dated in. Written as a string so the same text is in the select and in
+// GROUP BY: a parameter there would be two different ones, and Postgres could not match them.
+const recordMonth = sql<string>`to_char(${records.date}, 'YYYY-MM')`;
+
+// An expense adds and a refund subtracts. sum() over bigint is numeric, which both drivers return as
+// text, so mapWith(Number) is what makes it a number.
+const spentMinor = sql<number>`sum(case when ${records.kind} = 'expense' then ${records.amountMinor} else -${records.amountMinor} end)`.mapWith(
+  Number,
+);
+
+/**
+ * What each category spent in each month of the range, in each currency (D8): expenses less refunds,
+ * both months included. `category_kind = 'expense'` is what keeps those two and leaves out income
+ * (kind 'income') and transfers (no category). The currency is the one of the record's account, so
+ * it is read from `accounts`, in the same statement. Records on archived accounts and in archived
+ * categories count: they are past spending. A month with none has no row.
+ *
+ * Sorted here, not with ORDER BY, as the lists are: text sorts differently on Postgres and PGlite.
+ */
+export async function monthlySpending(db: DrizzleDb, userId: string, { from, to }: SpendingQuery): Promise<SpendingRow[]> {
+  const rows = await db
+    .select({ month: recordMonth, categoryId: records.categoryId, currency: accounts.currency, amountMinor: spentMinor })
+    .from(records)
+    .innerJoin(accounts, and(eq(accounts.userId, records.userId), eq(accounts.id, records.accountId)))
+    .where(
+      and(
+        eq(records.userId, userId),
+        eq(records.categoryKind, 'expense'),
+        gte(records.date, sql`to_date(${from}, 'YYYY-MM')`),
+        // The first day of the month after `to`, so the last month is whole.
+        lt(records.date, sql`(to_date(${to}, 'YYYY-MM') + interval '1 month')::date`),
+      ),
+    )
+    .groupBy(recordMonth, records.categoryId, accounts.currency);
+  // The shape check keeps a category on every record of kind expense and refund, so it is never null.
+  return rows
+    .map((row) => ({ ...row, categoryId: row.categoryId as string }))
+    .sort((a, b) => compare(a.month, b.month) || compare(a.categoryId, b.categoryId) || compare(a.currency, b.currency));
+}
+
+/** By code point, the same on every database. */
+function compare(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }

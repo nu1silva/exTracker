@@ -7,3 +7,4 @@ export * from './dates.ts';
 export * from './health.ts';
 export * from './records.ts';
 export * from './settings.ts';
+export * from './spending.ts';

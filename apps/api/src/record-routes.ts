@@ -5,12 +5,15 @@ import {
   recordInputSchema,
   recordsQuerySchema,
   recordsResponseSchema,
+  spendingQuerySchema,
+  spendingResponseSchema,
   type MoneyRecord,
   type RecordsResponse,
+  type SpendingResponse,
 } from '@extracker/shared';
 import type { DrizzleDb } from './db/client.ts';
 import { httpError, parseBody } from './http-error.ts';
-import { createRecord, deleteRecord, getRecord, listRecords, replaceRecord } from './records.ts';
+import { createRecord, deleteRecord, getRecord, listRecords, monthlySpending, replaceRecord } from './records.ts';
 import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
 import { signedInUser } from './session.ts';
 
@@ -20,6 +23,7 @@ export interface RecordRoutesOptions {
 
 const recordJsonSchema = toResponseSchema(moneyRecordSchema);
 const recordsJsonSchema = toResponseSchema(recordsResponseSchema);
+const spendingJsonSchema = toResponseSchema(spendingResponseSchema);
 
 const notFound = () => httpError(404, 'NOT_FOUND', 'Record not found');
 
@@ -52,6 +56,16 @@ export async function recordRoutes(app: FastifyInstance, { db }: RecordRoutesOpt
     async (request): Promise<RecordsResponse> => {
       const query = parseBody(recordsQuerySchema, request.query);
       return { records: await listRecords(db, signedInUser(request).id, query) };
+    },
+  );
+
+  // What the Budgets tab compares with its limits (phase 1.7's D8). It sums records, so it is here.
+  app.get(
+    '/api/spending',
+    { preHandler, schema: { response: { 200: spendingJsonSchema, 400: errorJsonSchema, 401: errorJsonSchema } } },
+    async (request): Promise<SpendingResponse> => {
+      const query = parseBody(spendingQuerySchema, request.query);
+      return { spending: await monthlySpending(db, signedInUser(request).id, query) };
     },
   );
 
