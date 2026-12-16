@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CATEGORIES, type Category } from '@extracker/shared';
-import { CategoryFormView, type CategoryFormViewProps } from '../src/CategoryForm.tsx';
+import { CategoryFormView, moveQuestion, type CategoryFormViewProps, type CategoryMove } from '../src/CategoryForm.tsx';
 import { CategorySettingsView, type CategorySettingsViewProps } from '../src/CategorySettings.tsx';
 
 function render(node: ReactNode) {
@@ -21,12 +21,12 @@ const ids = {
   pay: '00000000-0000-4000-8000-000000000003',
 };
 const categories: Category[] = [
-  { id: ids.food, parentId: null, name: 'Food', kind: 'expense', color: 'orange' },
-  { id: ids.housing, parentId: null, name: 'Housing', kind: 'expense', color: 'purple' },
-  { id: ids.pay, parentId: null, name: 'Income', kind: 'income', color: null },
-  { id: '00000000-0000-4000-8000-000000000011', parentId: ids.housing, name: 'Rent', kind: 'expense', color: null },
-  { id: '00000000-0000-4000-8000-000000000012', parentId: ids.housing, name: 'Energy', kind: 'expense', color: null },
-  { id: '00000000-0000-4000-8000-000000000013', parentId: ids.pay, name: 'Salary', kind: 'income', color: null },
+  { id: ids.food, parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false },
+  { id: ids.housing, parentId: null, name: 'Housing', kind: 'expense', color: 'purple', archived: false },
+  { id: ids.pay, parentId: null, name: 'Income', kind: 'income', color: null, archived: false },
+  { id: '00000000-0000-4000-8000-000000000011', parentId: ids.housing, name: 'Rent', kind: 'expense', color: null, archived: false },
+  { id: '00000000-0000-4000-8000-000000000012', parentId: ids.housing, name: 'Energy', kind: 'expense', color: null, archived: false },
+  { id: '00000000-0000-4000-8000-000000000013', parentId: ids.pay, name: 'Salary', kind: 'income', color: null, archived: false },
 ];
 
 const props: CategorySettingsViewProps = {
@@ -92,6 +92,7 @@ describe('CategorySettingsView', () => {
       name,
       kind: 'expense',
       color: 'purple',
+      archived: false,
     }));
     const html = render(<CategorySettingsView {...props} categories={swedish} locale="sv-SE" />);
 
@@ -115,10 +116,60 @@ describe('CategorySettingsView', () => {
     expect(failed).toContain('<p class="form-error" role="alert">Cannot reach exTracker.</p>');
   });
 
+  describe('archived categories', () => {
+    const transport: Category = { id: '00000000-0000-4000-8000-000000000021', parentId: null, name: 'Transport', kind: 'expense', color: 'slate', archived: true };
+    const bus: Category = { id: '00000000-0000-4000-8000-000000000022', parentId: transport.id, name: 'Bus', kind: 'expense', color: null, archived: false };
+    const energy = categories[4] as Category;
+    const withArchived = [...categories.filter((c) => c !== energy), { ...energy, archived: true }, transport, bus];
+    const archivedGroup = (html: string) => html.slice(html.indexOf('<details'), html.indexOf('</details>'));
+
+    it('lists them below the active ones, in a group that is closed until opened, with a count', () => {
+      const html = render(<CategorySettingsView {...props} categories={withArchived} />);
+      expect(html).toMatch(/<details class="category-group archived-group">/);
+      expect(html).not.toMatch(/<details[^>]*open/);
+      expect(html).toMatch(/<summary class="archived-summary"><h3 class="category-group-title t3">Archived categories<\/h3><span class="t3 tnum">2<\/span><\/summary>/);
+      expect(html.indexOf('>Income<')).toBeLessThan(html.indexOf('Archived categories'));
+    });
+
+    it('shows an archived category with its subcategories, then an archived subcategory with its parent, each with Edit', () => {
+      const group = archivedGroup(render(<CategorySettingsView {...props} categories={withArchived} />));
+      expect(group).toContain('>Transport</span><span class="t3">Bus</span>');
+      expect(group).toContain('class="category-row archived-row category-slate"');
+      expect(group).toContain('>Housing › Energy</span>');
+      expect(group).toContain('class="category-row archived-row category-purple"');
+      expect(group.indexOf('Transport')).toBeLessThan(group.indexOf('Housing › Energy'));
+      expect(group).toMatch(new RegExp(`aria-label="Edit Transport" href="/settings/categories/${transport.id}/edit"`));
+      expect(group).toMatch(new RegExp(`aria-label="Edit Housing › Energy" href="/settings/categories/${energy.id}/edit"`));
+    });
+
+    it('lists only the active subcategories on an active category’s row', () => {
+      const html = render(<CategorySettingsView {...props} categories={withArchived} />);
+      const active = html.slice(0, html.indexOf('<details'));
+      expect(active).toContain('>Rent</span>');
+      expect(active).not.toContain('Energy');
+      expect(active).not.toContain('Transport');
+    });
+
+    it('has no archived group when nothing is archived', () => {
+      expect(render(<CategorySettingsView {...props} />)).not.toContain('<details');
+    });
+
+    it('says when every category is archived, and does not offer the suggested set, whose names are taken (D3)', () => {
+      const all = categories.map((c) => ({ ...c, archived: true }));
+      const html = render(<CategorySettingsView {...props} categories={all} />);
+      expect(html).toContain('Your categories are all archived. Restore one, or add a category.');
+      expect(html).not.toContain('Add suggested categories');
+      expect(html).not.toContain('No categories yet');
+      expect(html).toContain('Archived categories');
+      expect(html.indexOf('all archived')).toBeLessThan(html.indexOf('<details'));
+    });
+  });
+
   it('uses classes and no inline style, which the Content-Security-Policy refuses', () => {
     for (const view of [
       <CategorySettingsView {...props} />,
       <CategorySettingsView {...props} categories={[]} />,
+      <CategorySettingsView {...props} categories={categories.map((c) => ({ ...c, archived: true }))} />,
       <CategorySettingsView {...props} status="loading" categories={undefined} />,
     ]) {
       expect(render(view)).not.toMatch(/\sstyle=/);
@@ -163,6 +214,11 @@ describe('CategoryFormView', () => {
     onDeleteRequest: () => {},
     onDeleteConfirm: () => {},
     onDeleteCancel: () => {},
+    onArchive: () => {},
+    onRestore: () => {},
+    onMoveTarget: () => {},
+    onMoveConfirm: () => {},
+    onMoveCancel: () => {},
   };
 
   it('adds a category: a Kind group, a labelled Name of at most 50 characters, and seven color chips', () => {
@@ -248,13 +304,124 @@ describe('CategoryFormView', () => {
     expect(html).not.toContain('type="radio"');
   });
 
-  it('says why a category with records cannot be deleted, in the place of the delete question', () => {
-    const blocked = 'This category, or one of its subcategories, has records, so it cannot be deleted. Delete those records, or move them to another category, first.';
-    const html = render(<CategoryFormView {...formProps} mode="edit" category={housing} subcategories={[rent]} deleteBlocked={blocked} />);
+  describe('archiving', () => {
+    const editHousing = { ...formProps, mode: 'edit' as const, category: housing, subcategories: [rent], values: { kind: 'expense' as const, name: 'Housing', color: 'purple' as const } };
+    const archivedHousing = { ...housing, archived: true };
 
-    expect(html).toContain(`<p class="form-error" role="alert">${blocked}</p>`);
-    expect(html).not.toContain('>Delete category<');
-    expect(html).not.toContain('This cannot be undone');
+    it('offers Archive above Delete for an active category, as a plain button that says what it does', () => {
+      const html = render(<CategoryFormView {...editHousing} />);
+      expect(html).toMatch(/<button type="button" class="btn"[^>]*aria-describedby="category-archive-hint"[^>]*>Archive category<\/button>/);
+      expect(html).toContain('<p class="t3 field-note" id="category-archive-hint">Leaves the record form, with its subcategories. Their records are kept.</p>');
+      expect(html.indexOf('Archive category')).toBeLessThan(html.indexOf('>Delete category<'));
+      expect(html).not.toContain('Restore');
+    });
+
+    it('says the same for a subcategory, without the subcategories', () => {
+      const html = render(<CategoryFormView {...formProps} mode="edit" category={rent} parent={housing} />);
+      expect(html).toContain('>Archive subcategory</button>');
+      expect(html).toContain('Leaves the record form. Its records are kept.');
+    });
+
+    it('offers Restore for an archived category, says it is archived, and takes no new subcategory', () => {
+      const html = render(<CategoryFormView {...editHousing} category={archivedHousing} />);
+      expect(html).toContain('Archived. Its records are kept, and it is left out of the record form.');
+      expect(html).toMatch(/<button type="button" class="btn">Restore category<\/button>/);
+      expect(html).not.toContain('Archive category');
+      expect(html).not.toContain('Add subcategory');
+      // It can still be renamed, and deleted.
+      expect(html).toContain('>Save changes</button>');
+      expect(html).toContain('>Delete category</button>');
+    });
+
+    it('says to restore the parent, in place of Archive and Restore, for a subcategory of an archived category', () => {
+      for (const sub of [rent, { ...rent, archived: true }]) {
+        const html = render(<CategoryFormView {...formProps} mode="edit" category={sub} parent={archivedHousing} />);
+        expect(html).toContain('Housing is archived. Restore it to use this subcategory again.');
+        expect(html).not.toContain('>Archive subcategory<');
+        expect(html).not.toContain('>Restore subcategory<');
+      }
+    });
+
+    it('lists archived subcategories after the active ones, labelled', () => {
+      const energy = { ...(categories[4] as Category), archived: true };
+      const html = render(<CategoryFormView {...editHousing} subcategories={[energy, rent]} />);
+      expect(html).toMatch(new RegExp(`href="/settings/categories/${energy.id}/edit"[^>]*>Energy \\(archived\\)</a>`));
+      expect(html).toContain('class="row archived-row"');
+      expect(html.indexOf('>Rent<')).toBeLessThan(html.indexOf('Energy (archived)'));
+    });
+
+    it('disables Archive and Restore while a request runs', () => {
+      expect(render(<CategoryFormView {...editHousing} pending />)).toMatch(/<button[^>]*disabled=""[^>]*>Archive category<\/button>/);
+      expect(render(<CategoryFormView {...editHousing} category={archivedHousing} pending />)).toMatch(/<button[^>]*disabled=""[^>]*>Restore category<\/button>/);
+    });
+  });
+
+  describe('the move panel (D10)', () => {
+    const shopping = '00000000-0000-4000-8000-000000000031';
+    const move: CategoryMove = {
+      targets: [
+        { id: ids.food, label: 'Food' },
+        { id: shopping, label: 'Shopping › Home' },
+      ],
+      intoId: '',
+      error: null,
+    };
+    const blocked = { ...formProps, mode: 'edit' as const, category: housing, subcategories: [rent, rent], move };
+    const panel = (html: string) => html.slice(html.indexOf('aria-label="Move the records, then delete"'));
+
+    it('asks to move the records or archive, in place of the delete question and of Archive', () => {
+      const html = render(<CategoryFormView {...blocked} />);
+      expect(html).toContain(
+        'Housing or its subcategories have records. Move every record of Housing and its 2 subcategories to another category, then delete them, or archive Housing to keep it out of the record form.',
+      );
+      expect(html).toContain('role="group" aria-label="Move the records, then delete"');
+      expect(html).not.toContain('>Delete category<');
+      expect(html).not.toContain('>Archive category<');
+      expect(html).not.toContain('archive-zone');
+    });
+
+    it('offers the targets after "Choose a category", with their parents', () => {
+      const html = panel(render(<CategoryFormView {...blocked} />));
+      expect(html).toMatch(/<label class="label">Move the records to<select class="field" name="intoId">/);
+      expect(html).toContain(`<option value="" selected="">Choose a category</option><option value="${ids.food}">Food</option><option value="${shopping}">Shopping › Home</option>`);
+    });
+
+    it('enables "Move records and delete", a danger button that says it cannot be undone, once a target is chosen', () => {
+      const none = panel(render(<CategoryFormView {...blocked} />));
+      const chosen = panel(render(<CategoryFormView {...blocked} move={{ ...move, intoId: shopping }} />));
+      expect(none).toMatch(/<button type="button" class="btn btn-danger" disabled=""[^>]*>Move records and delete<\/button>/);
+      expect(chosen).toMatch(/<button type="button" class="btn btn-danger" aria-describedby="category-move-hint">Move records and delete<\/button>/);
+      expect(chosen).toContain(`<option value="${shopping}" selected="">Shopping › Home</option>`);
+      expect(chosen).toContain('<p class="t3 field-note" id="category-move-hint">This cannot be undone.</p>');
+      expect(chosen).toMatch(/<button type="button" class="btn">Archive instead<\/button>/);
+      expect(chosen).toMatch(/<button type="button" class="btn">Cancel<\/button>/);
+    });
+
+    it('says when there is no other category of the kind, and keeps Archive instead and Cancel', () => {
+      const html = panel(render(<CategoryFormView {...blocked} move={{ ...move, targets: [] }} />));
+      expect(html).toContain('There is no other expense category to move them to.');
+      expect(html).not.toContain('<select');
+      expect(html).not.toContain('Move records and delete');
+      expect(html).toContain('>Archive instead</button>');
+    });
+
+    it('shows its error in its alert region', () => {
+      const html = panel(render(<CategoryFormView {...blocked} move={{ ...move, error: 'That category is archived now.' }} />));
+      expect(html).toContain('<p class="form-error" role="alert">That category is archived now.</p>');
+    });
+
+    it('does not offer to archive what is archived already', () => {
+      const html = render(<CategoryFormView {...blocked} category={{ ...housing, archived: true }} />);
+      expect(html).not.toContain('Archive instead');
+      expect(html).toContain('then delete them.</p>');
+    });
+
+    it('words the question for one subcategory and for none', () => {
+      expect(moveQuestion('Food', 1, true)).toBe(
+        'Food or its subcategory has records. Move every record of Food and its 1 subcategory to another category, then delete them, or archive Food to keep it out of the record form.',
+      );
+      expect(moveQuestion('Groceries', 0, false)).toBe('Groceries has records. Move them to another category, then delete it.');
+    });
   });
 
   it('has a red Delete button that asks first, naming the subcategories that go with it', () => {
@@ -298,6 +465,15 @@ describe('CategoryFormView', () => {
       <CategoryFormView {...formProps} />,
       <CategoryFormView {...formProps} parent={food} />,
       <CategoryFormView {...formProps} mode="edit" category={housing} subcategories={[rent]} confirmingDelete />,
+      <CategoryFormView {...formProps} mode="edit" category={{ ...housing, archived: true }} subcategories={[{ ...rent, archived: true }]} />,
+      <CategoryFormView {...formProps} mode="edit" category={rent} parent={{ ...housing, archived: true }} />,
+      <CategoryFormView
+        {...formProps}
+        mode="edit"
+        category={housing}
+        subcategories={[rent]}
+        move={{ targets: [{ id: food.id, label: 'Food' }], intoId: food.id, error: 'x' }}
+      />,
     ]) {
       expect(render(view)).not.toMatch(/\sstyle=/);
     }

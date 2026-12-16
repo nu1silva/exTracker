@@ -6,7 +6,9 @@ can sign up, sign in and out (Better Auth, sessions in Postgres), keep a list of
 (new users start with a suggested set), record expenses, income, refunds and transfers between
 their accounts (the Records tab, and Add record in the header), and change their profile, theme and
 password or delete their user in Settings. An account's balance is its opening balance plus its
-records. There are no budgets yet. [README.md](README.md) covers running the
+records. An account at a zero balance, or a category, can be archived: it leaves the record form and
+keeps its records. A category with records is deleted by moving them to another one. There are no
+budgets yet. [README.md](README.md) covers running the
 stack, every environment variable and the migration steps. This file covers what you need to
 change the code.
 
@@ -101,7 +103,7 @@ docker compose up --build                             # full stack on http://loc
     signs up starts with 24 categories; `signUpEmpty` in `categories.test.ts` clears them.
   - Records refer to categories with `ON DELETE NO ACTION`, not `RESTRICT`: PGlite (Postgres 18)
     reports `23001` for `RESTRICT` where Postgres 17 reports `23503`. A category or subcategory
-    with records answers `409 CATEGORY_HAS_RECORDS`.
+    with records answers `409 CATEGORY_HAS_RECORDS`, and is deleted with the merge (below).
 - **Records** are one row each in `records` (`records-schema.ts`), a transfer included, so every rule
   but the date one is a `CHECK` or a key on that row and no write needs a transaction. Every
   statement on it is in `apps/api/src/records.ts`, owner-scoped like the others. In the code the type
@@ -133,6 +135,32 @@ docker compose up --build                             # full stack on http://loc
     `numeric`, which both drivers return as text, so the expression needs `.mapWith(Number)`.
   - The `CHECK` lists for kinds and amounts are written out in the table file, with tests that keep
     them equal to `RECORD_KINDS` and `MAX_AMOUNT_MINOR`.
+- **Archiving.** `accounts` and `categories` have `archived_at`, null while active. Responses carry
+  `archived: boolean`, never the time, and the API returns every row: the web app chooses what to
+  show (`activeAccounts`, `categoryTree`'s `archived` list, `categoryOptions`). `POST …/:id/archive`
+  and `…/restore` are idempotent: archiving sets `coalesce(archived_at, now())`.
+  - **An account is archived only at a zero balance**, checked in the update's own `where`
+    (`409 ACCOUNT_NOT_EMPTY`). Its records are frozen (D5): `touchesArchivedAccount` in `records.ts`
+    is an `exists` on either account of the row, in the `where` of every update and delete, and
+    `checkInput` refuses an archived account for a new record. Freezing keeps the balance at zero. A
+    rename still works, but `updateAccount` refuses a new opening balance or date (both
+    `409 ACCOUNT_ARCHIVED`). The totals keep archived accounts.
+  - **A category is archived in effect when it or its parent is** (D9): archiving a category leaves
+    its subcategories' rows alone, so restoring it brings them back as they were.
+    `categoryForRecord` joins the parent (`alias(categories, 'parent')`). A new record cannot use a
+    category archived in effect (`409 CATEGORY_ARCHIVED`), but a changed record may keep the one it
+    has: `replaceRecord` adds `category_id = $same` to its `where` instead of refusing. An archived
+    category takes no new subcategory: `createCategory` finds only an active parent.
+  - **Names stay taken while archived** (D3), because the unique indexes do not look at
+    `archived_at`. The name-taken messages say so.
+  - **The merge** (`POST /api/categories/:id/merge`, `{ intoId }`) moves the records of a category
+    and its subcategories to an active category of the same kind, then deletes them. It is in
+    `apps/api/src/category-merge.ts`, the first `db.transaction` in the API, so a failure leaves
+    every record where it was. It is a file of its own because it needs statements on `records`
+    (`moveCategoryRecords`) and on `categories`, which each stay in their table's file. A missing
+    or another user's target answers `404 CATEGORY_NOT_FOUND`, an archived one
+    `409 CATEGORY_ARCHIVED`, and one of the other kind, the category itself or one of its own
+    subcategories `400 INVALID_INPUT` on `intoId`.
 - **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
   (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
   A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
@@ -176,6 +204,8 @@ docker compose up --build                             # full stack on http://loc
   - PGlite runs one statement at a time, so a test cannot reproduce two requests racing in the
     database. An error caught inside `db.transaction` makes the commit throw on PGlite, while
     Postgres rolls back silently: rethrow inside transactions.
+  - One `db.execute` on PGlite takes one SQL command (`42601` otherwise): a test that creates a
+    function and its trigger needs two calls.
   - Raw `db.execute` returns `int8` as a number on PGlite and as a string on node-postgres; typed
     Drizzle selects agree. Read database errors from `cause.code` and `cause.constraint`, not with
     `instanceof`: the class differs.

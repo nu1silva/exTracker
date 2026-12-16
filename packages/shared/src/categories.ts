@@ -63,6 +63,15 @@ export const updateCategoryInputSchema = z
   })
   .partial();
 
+/**
+ * The body of `POST /api/categories/:id/merge`: the category that receives every record of the one
+ * being deleted and of its subcategories. The API checks that it is of the same kind, active, and
+ * outside the category being deleted, because those need the rows.
+ */
+export const mergeCategoryInputSchema = z.strictObject({
+  intoId: z.uuid({ error: 'Choose a category' }),
+});
+
 // The response schemas below are built from plain pieces. The API turns them into JSON Schema with
 // z.toJSONSchema, which throws on a transform, so they must not reuse `categoryNameSchema`.
 
@@ -75,6 +84,11 @@ export const categorySchema = z.object({
   kind: categoryKindSchema,
   /** `null` for income categories and for subcategories, which are drawn in the parent's color. */
   color: categoryColorSchema.nullable(),
+  /**
+   * The row's own state. A subcategory of an archived category is archived in effect whatever this
+   * says; the parent is in the same list.
+   */
+  archived: z.boolean(),
 });
 
 /** Body of GET /api/categories: a flat list. The web app builds the tree. */
@@ -86,6 +100,7 @@ export type CategoryKind = z.infer<typeof categoryKindSchema>;
 export type CategoryColor = z.infer<typeof categoryColorSchema>;
 export type CreateCategoryInput = z.infer<typeof createCategoryInputSchema>;
 export type UpdateCategoryInput = z.infer<typeof updateCategoryInputSchema>;
+export type MergeCategoryInput = z.infer<typeof mergeCategoryInputSchema>;
 export type Category = z.infer<typeof categorySchema>;
 export type CategoriesResponse = z.infer<typeof categoriesResponseSchema>;
 

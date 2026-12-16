@@ -30,6 +30,7 @@ const validAccount = {
   openingBalanceMinor: 214000,
   openingDate: '2026-11-01',
   balanceMinor: 214000,
+  archived: false,
 } as const;
 
 /** The first problem the way the API reports it: the field, then the message. */
@@ -227,6 +228,11 @@ describe('updateAccountInputSchema', () => {
     expect(updateAccountInputSchema.safeParse({ userId: 'x' }).success).toBe(false);
     expect(updateAccountInputSchema.safeParse({ id: 'x' }).success).toBe(false);
   });
+
+  it('refuses archived: archiving has its own route', () => {
+    expect(updateAccountInputSchema.safeParse({ archived: true }).success).toBe(false);
+    expect(updateAccountInputSchema.safeParse({ name: 'x', archived: false }).success).toBe(false);
+  });
 });
 
 describe('accountSchema', () => {
@@ -238,6 +244,13 @@ describe('accountSchema', () => {
   it('refuses an id that is not a UUID, and a balance that is not a whole number', () => {
     expect(accountSchema.safeParse({ ...validAccount, id: 'not-a-uuid' }).success).toBe(false);
     expect(accountSchema.safeParse({ ...validAccount, balanceMinor: 1.5 }).success).toBe(false);
+  });
+
+  it('needs archived, as a boolean', () => {
+    expect(accountSchema.parse({ ...validAccount, archived: true }).archived).toBe(true);
+    const { archived: _omitted, ...withoutArchived } = validAccount;
+    expect(accountSchema.safeParse(withoutArchived).success).toBe(false);
+    expect(accountSchema.safeParse({ ...validAccount, archived: null }).success).toBe(false);
   });
 
   it('keeps a balance above the single-amount limit, because totals can be larger', () => {

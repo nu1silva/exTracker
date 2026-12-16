@@ -2,12 +2,14 @@ import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CATEGORIES,
+  accountSchema,
   apiErrorSchema,
   categoriesResponseSchema,
   categorySchema,
+  moneyRecordSchema,
   type Category,
 } from '@extracker/shared';
-import { categories, users } from '../src/db/schema.ts';
+import { categories, records, users } from '../src/db/schema.ts';
 import {
   APP_URL,
   PASSWORD,
@@ -92,6 +94,9 @@ describe('signed out and from another site', () => {
     ['POST /api/categories/defaults', 'POST', '/api/categories/defaults', undefined],
     ['PATCH /api/categories/:id', 'PATCH', `/api/categories/${NO_SUCH_ID}`, { name: 'New' }],
     ['DELETE /api/categories/:id', 'DELETE', `/api/categories/${NO_SUCH_ID}`, undefined],
+    ['POST /api/categories/:id/archive', 'POST', `/api/categories/${NO_SUCH_ID}/archive`, undefined],
+    ['POST /api/categories/:id/restore', 'POST', `/api/categories/${NO_SUCH_ID}/restore`, undefined],
+    ['POST /api/categories/:id/merge', 'POST', `/api/categories/${NO_SUCH_ID}/merge`, { intoId: NO_SUCH_ID }],
   ];
 
   it.each(routes)('%s answers 401 without a session', async (_label, method, url, body) => {
@@ -138,10 +143,10 @@ describe('POST /api/categories', () => {
     const income = await call(built.app, 'POST', '/api/categories', cookie, { name: 'Pay', kind: 'income' });
 
     expect(expense.statusCode).toBe(201);
-    expect(categorySchema.parse(expense.json())).toMatchObject({ ...FOOD, parentId: null });
-    expect(Object.keys(expense.json() as object).sort()).toEqual(['color', 'id', 'kind', 'name', 'parentId']);
+    expect(categorySchema.parse(expense.json())).toMatchObject({ ...FOOD, parentId: null, archived: false });
+    expect(Object.keys(expense.json() as object).sort()).toEqual(['archived', 'color', 'id', 'kind', 'name', 'parentId']);
     expect(income.statusCode).toBe(201);
-    expect(categorySchema.parse(income.json())).toMatchObject({ name: 'Pay', kind: 'income', color: null, parentId: null });
+    expect(categorySchema.parse(income.json())).toMatchObject({ name: 'Pay', kind: 'income', color: null, parentId: null, archived: false });
     expect(await list(built.app, cookie)).toHaveLength(2);
   });
 
@@ -154,8 +159,8 @@ describe('POST /api/categories', () => {
     const salary = await addSub(built.app, cookie, pay.id, ' Salary ');
     const groceries = await addSub(built.app, cookie, food.id, 'Groceries');
 
-    expect(salary).toMatchObject({ name: 'Salary', parentId: pay.id, kind: 'income', color: null });
-    expect(groceries).toMatchObject({ name: 'Groceries', parentId: food.id, kind: 'expense', color: null });
+    expect(salary).toMatchObject({ name: 'Salary', parentId: pay.id, kind: 'income', color: null, archived: false });
+    expect(groceries).toMatchObject({ name: 'Groceries', parentId: food.id, kind: 'expense', color: null, archived: false });
   });
 
   describe('refuses input with 400 INVALID_INPUT, and stores nothing', () => {
@@ -230,7 +235,7 @@ describe('POST /api/categories', () => {
         expect(response.statusCode).toBe(409);
         expect(errorOf(response)).toEqual({
           code: 'CATEGORY_NAME_TAKEN',
-          message: 'You already have a category with that name.',
+          message: 'You already have a category with that name. An archived category may have it: rename that one, or restore it.',
         });
       }
       expect(await list(built.app, cookie)).toHaveLength(1);
@@ -247,7 +252,7 @@ describe('POST /api/categories', () => {
       expect(response.statusCode).toBe(409);
       expect(errorOf(response)).toEqual({
         code: 'CATEGORY_NAME_TAKEN',
-        message: 'That category already has a subcategory with that name.',
+        message: 'That category already has a subcategory with that name. An archived one may have it: rename that one, or restore it.',
       });
       expect(await list(built.app, cookie)).toHaveLength(2);
     });
@@ -401,8 +406,8 @@ describe('PATCH /api/categories/:id', () => {
     const own = await call(built.app, 'PATCH', `/api/categories/${other.id}`, cookie, { name: 'OTHER' });
 
     expect([top.statusCode, sibling.statusCode, own.statusCode]).toEqual([409, 409, 200]);
-    expect(errorOf(top).message).toBe('You already have a category with that name.');
-    expect(errorOf(sibling).message).toBe('That category already has a subcategory with that name.');
+    expect(errorOf(top).message).toBe('You already have a category with that name. An archived category may have it: rename that one, or restore it.');
+    expect(errorOf(sibling).message).toBe('That category already has a subcategory with that name. An archived one may have it: rename that one, or restore it.');
   });
 });
 
@@ -494,6 +499,341 @@ describe('the categories of other users', () => {
       }
     },
   );
+});
+
+const archive = (app: Built['app'], cookie: string, id: string) => call(app, 'POST', `/api/categories/${id}/archive`, cookie);
+const restore = (app: Built['app'], cookie: string, id: string) => call(app, 'POST', `/api/categories/${id}/restore`, cookie);
+const merge = (app: Built['app'], cookie: string, id: string, body: unknown) =>
+  call(app, 'POST', `/api/categories/${id}/merge`, cookie, body);
+
+/** A category of a list by name, and by its parent's name for a subcategory. */
+function named(rows: Category[], name: string, parentName?: string) {
+  const parentId = parentName === undefined ? null : rows.find((row) => row.name === parentName && row.parentId === null)?.id;
+  const found = rows.find((row) => row.name === name && row.parentId === parentId);
+  if (!found) throw new Error(`no category ${parentName ?? ''} ${name}`);
+  return found;
+}
+
+describe('POST /api/categories/:id/archive and /restore', () => {
+  it('archive a category and restore it, and a second click changes nothing', async () => {
+    const built = await buildTestApp();
+    const cookie = await signUpEmpty(built);
+    const food = await addCategory(built.app, cookie);
+
+    const archived = await archive(built.app, cookie, food.id);
+    expect(archived.statusCode).toBe(200);
+    expect(categorySchema.parse(archived.json())).toEqual({ ...food, archived: true });
+    const [first] = await built.db.select({ archivedAt: categories.archivedAt }).from(categories);
+    expect(first?.archivedAt).toBeInstanceOf(Date);
+
+    const again = await archive(built.app, cookie, food.id);
+    expect([again.statusCode, categorySchema.parse(again.json())]).toEqual([200, { ...food, archived: true }]);
+    expect((await built.db.select({ archivedAt: categories.archivedAt }).from(categories))[0]?.archivedAt).toEqual(first?.archivedAt);
+
+    const restored = await restore(built.app, cookie, food.id);
+    expect([restored.statusCode, categorySchema.parse(restored.json())]).toEqual([200, food]);
+    const restoredAgain = await restore(built.app, cookie, food.id);
+    expect([restoredAgain.statusCode, categorySchema.parse(restoredAgain.json())]).toEqual([200, food]);
+  });
+
+  it('leave the subcategories as they are, and one archived on its own stays archived', async () => {
+    const built = await buildTestApp();
+    const cookie = await signUpEmpty(built);
+    const food = await addCategory(built.app, cookie);
+    const groceries = await addSub(built.app, cookie, food.id, 'Groceries');
+    const takeaway = await addSub(built.app, cookie, food.id, 'Takeaway');
+    await archive(built.app, cookie, takeaway.id);
+
+    await archive(built.app, cookie, food.id);
+    const whileArchived = await list(built.app, cookie);
+    await restore(built.app, cookie, food.id);
+    const afterRestore = await list(built.app, cookie);
+
+    const states = (rows: Category[]) => rows.map((row) => [row.name, row.archived]);
+    expect(states(whileArchived)).toEqual([
+      ['Food', true],
+      ['Groceries', false],
+      ['Takeaway', true],
+    ]);
+    expect(states(afterRestore)).toEqual([
+      ['Food', false],
+      ['Groceries', false],
+      ['Takeaway', true],
+    ]);
+    expect(afterRestore.find((row) => row.id === groceries.id)).toEqual(groceries);
+  });
+
+  it('refuse a new subcategory under an archived category with 404, and write nothing', async () => {
+    const built = await buildTestApp();
+    const cookie = await signUpEmpty(built);
+    const food = await addCategory(built.app, cookie);
+    await archive(built.app, cookie, food.id);
+
+    const response = await call(built.app, 'POST', '/api/categories', cookie, { name: 'Groceries', parentId: food.id });
+
+    expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+    expect(await list(built.app, cookie)).toHaveLength(1);
+  });
+
+  it('let an archived category be renamed, and keep its name taken until then (D3)', async () => {
+    const built = await buildTestApp();
+    const cookie = await signUpEmpty(built);
+    const food = await addCategory(built.app, cookie);
+    await archive(built.app, cookie, food.id);
+
+    const taken = await call(built.app, 'POST', '/api/categories', cookie, FOOD);
+    expect([taken.statusCode, errorOf(taken).code]).toEqual([409, 'CATEGORY_NAME_TAKEN']);
+    expect(errorOf(taken).message).toContain('archived');
+
+    const renamed = await call(built.app, 'PATCH', `/api/categories/${food.id}`, cookie, { name: 'Food, old' });
+    expect(categorySchema.parse(renamed.json())).toEqual({ ...food, name: 'Food, old', archived: true });
+    expect((await call(built.app, 'POST', '/api/categories', cookie, FOOD)).statusCode).toBe(201);
+  });
+
+  it("answer 404 for another user's category, a missing one and a malformed id, and change nothing", async () => {
+    const built = await buildTestApp();
+    const sam = await signUpEmpty(built);
+    const alex = await signUpEmpty(built, 'alex@example.com', 'Alex');
+    const theirs = await addCategory(built.app, sam);
+    const archivedOfTheirs = await addCategory(built.app, sam, { name: 'Old', kind: 'income' });
+    await archive(built.app, sam, archivedOfTheirs.id);
+
+    for (const id of [theirs.id, NO_SUCH_ID, 'not-a-uuid']) {
+      const response = await archive(built.app, alex, id);
+      expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+    }
+    for (const id of [archivedOfTheirs.id, NO_SUCH_ID, 'not-a-uuid']) {
+      const response = await restore(built.app, alex, id);
+      expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+    }
+    expect(await list(built.app, sam)).toEqual([theirs, { ...archivedOfTheirs, archived: true }]);
+  });
+});
+
+describe('POST /api/categories/:id/merge', () => {
+  /** Sam with the suggested set, an account, and a record in Food, one in Groceries and one in Restaurants. */
+  async function setup() {
+    const built = await buildTestApp();
+    const cookie = await signUp(built.app);
+    const alex = await signUp(built.app, 'alex@example.com', 'Alex');
+    const account = await addAccount(built.app, cookie, 'ING checking', 100000);
+    const list0 = await list(built.app, cookie);
+    const food = named(list0, 'Food');
+    const s = {
+      ...built,
+      cookie,
+      alex,
+      account,
+      food,
+      groceries: named(list0, 'Groceries', 'Food'),
+      restaurants: named(list0, 'Restaurants', 'Food'),
+      home: named(list0, 'Home', 'Shopping'),
+      shopping: named(list0, 'Shopping'),
+      transport: named(list0, 'Transport'),
+      carShare: named(list0, 'Car share', 'Transport'),
+      leisure: named(list0, 'Leisure'),
+      salary: named(list0, 'Salary', 'Income'),
+      alexShopping: named(await list(built.app, alex), 'Shopping'),
+    };
+    const inFood = [
+      await addRecord(s, account.id, food.id),
+      await addRecord(s, account.id, s.groceries.id),
+      await addRecord(s, account.id, s.restaurants.id),
+    ];
+    return { ...s, inFood };
+  }
+
+  async function addAccount(app: Built['app'], cookie: string, name: string, openingBalanceMinor: number) {
+    const body = { name, type: 'checking', currency: 'EUR', openingBalanceMinor, openingDate: '2026-11-01' };
+    const response = await call(app, 'POST', '/api/accounts', cookie, body);
+    if (response.statusCode !== 201) throw new Error(`account failed: ${response.statusCode} ${response.body}`);
+    return accountSchema.parse(response.json());
+  }
+
+  async function addRecord(s: { app: Built['app']; cookie: string }, accountId: string, categoryId: string, amountMinor = 1000) {
+    const body = { kind: 'expense', date: '2026-11-24', accountId, amountMinor, categoryId };
+    const response = await call(s.app, 'POST', '/api/records', s.cookie, body);
+    if (response.statusCode !== 201) throw new Error(`record failed: ${response.statusCode} ${response.body}`);
+    return moneyRecordSchema.parse(response.json());
+  }
+
+  /** What a refused merge must leave as it was. */
+  async function snapshot(s: Built) {
+    return {
+      categories: await s.db.select().from(categories).orderBy(categories.id),
+      records: await s.db.select().from(records).orderBy(records.id),
+    };
+  }
+
+  it('moves the records of the category and its subcategories, then deletes them, and answers 204', async () => {
+    const s = await setup();
+
+    const response = await merge(s.app, s.cookie, s.food.id, { intoId: s.home.id });
+
+    expect([response.statusCode, response.body]).toEqual([204, '']);
+    const rows = await s.db.select({ id: records.id, categoryId: records.categoryId, categoryKind: records.categoryKind }).from(records);
+    expect(rows).toHaveLength(3);
+    expect(rows.every((row) => row.categoryId === s.home.id && row.categoryKind === 'expense')).toBe(true);
+    const left = await list(s.app, s.cookie);
+    for (const gone of [s.food, s.groceries, s.restaurants]) expect(left.map((row) => row.id)).not.toContain(gone.id);
+    expect(left).toHaveLength(24 - 3);
+  });
+
+  it('moves into a top-level category too, and leaves other records and balances alone', async () => {
+    const s = await setup();
+    const elsewhere = await addRecord(s, s.account.id, s.carShare.id);
+    const before = (await call(s.app, 'GET', '/api/accounts', s.cookie)).json();
+
+    expect((await merge(s.app, s.cookie, s.food.id, { intoId: s.shopping.id })).statusCode).toBe(204);
+
+    const moved = await s.db.select({ id: records.id, categoryId: records.categoryId }).from(records);
+    expect(moved.filter((row) => row.categoryId === s.shopping.id)).toHaveLength(3);
+    expect(moved.find((row) => row.id === elsewhere.id)?.categoryId).toBe(s.carShare.id);
+    expect((await call(s.app, 'GET', '/api/accounts', s.cookie)).json()).toEqual(before);
+  });
+
+  it('moves the records of an archived account too (D5)', async () => {
+    const s = await setup();
+    const old = await addAccount(s.app, s.cookie, 'Old', 1000);
+    const frozen = await addRecord(s, old.id, s.groceries.id, 1000);
+    expect((await call(s.app, 'POST', `/api/accounts/${old.id}/archive`, s.cookie)).statusCode).toBe(200);
+
+    expect((await merge(s.app, s.cookie, s.food.id, { intoId: s.home.id })).statusCode).toBe(204);
+
+    const [row] = await s.db.select({ categoryId: records.categoryId }).from(records).where(eq(records.id, frozen.id));
+    expect(row?.categoryId).toBe(s.home.id);
+  });
+
+  it('deletes a category without records, as a plain delete would', async () => {
+    const s = await setup();
+
+    expect((await merge(s.app, s.cookie, s.leisure.id, { intoId: s.food.id })).statusCode).toBe(204);
+
+    expect((await list(s.app, s.cookie)).filter((row) => row.id === s.leisure.id || row.parentId === s.leisure.id)).toEqual([]);
+  });
+
+  it('merges an archived category, and a subcategory on its own', async () => {
+    const s = await setup();
+    const inCarShare = await addRecord(s, s.account.id, s.carShare.id);
+    await archive(s.app, s.cookie, s.transport.id);
+
+    expect((await merge(s.app, s.cookie, s.transport.id, { intoId: s.home.id })).statusCode).toBe(204);
+    expect((await merge(s.app, s.cookie, s.groceries.id, { intoId: s.restaurants.id })).statusCode).toBe(204);
+
+    const rows = await s.db.select({ id: records.id, categoryId: records.categoryId }).from(records);
+    expect(rows.find((row) => row.id === inCarShare.id)?.categoryId).toBe(s.home.id);
+    expect(rows.filter((row) => row.categoryId === s.restaurants.id)).toHaveLength(2);
+    expect((await list(s.app, s.cookie)).map((row) => row.id)).toEqual(expect.not.arrayContaining([s.transport.id, s.carShare.id, s.groceries.id]));
+  });
+
+  it('keeps answering 409 CATEGORY_HAS_RECORDS to a plain delete', async () => {
+    const s = await setup();
+
+    const response = await call(s.app, 'DELETE', `/api/categories/${s.food.id}`, s.cookie);
+
+    expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CATEGORY_HAS_RECORDS']);
+  });
+
+  describe('refuses, and changes nothing,', () => {
+    it("a missing source, another user's and a malformed id, with 404 NOT_FOUND", async () => {
+      const s = await setup();
+      const before = await snapshot(s);
+
+      for (const [cookie, id] of [[s.alex, s.food.id], [s.cookie, NO_SUCH_ID], [s.cookie, 'not-a-uuid']] as const) {
+        const response = await merge(s.app, cookie, id, { intoId: s.alexShopping.id });
+        expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+      }
+      expect(await snapshot(s)).toEqual(before);
+    });
+
+    it("a missing target and another user's, with 404 CATEGORY_NOT_FOUND", async () => {
+      const s = await setup();
+      const before = await snapshot(s);
+
+      for (const intoId of [NO_SUCH_ID, s.alexShopping.id]) {
+        const response = await merge(s.app, s.cookie, s.food.id, { intoId });
+        expect([response.statusCode, errorOf(response).code]).toEqual([404, 'CATEGORY_NOT_FOUND']);
+      }
+      expect(await snapshot(s)).toEqual(before);
+    });
+
+    it.each([
+      ['of the other kind', (s: Awaited<ReturnType<typeof setup>>) => s.salary.id, 'intoId: Choose a category of the same kind'],
+      ['that is the category itself', (s: Awaited<ReturnType<typeof setup>>) => s.food.id, 'intoId: Choose a category outside the one you are deleting'],
+      ['that is one of its subcategories', (s: Awaited<ReturnType<typeof setup>>) => s.groceries.id, 'intoId: Choose a category outside the one you are deleting'],
+    ])('a target %s, with 400 INVALID_INPUT', async (_label, target, message) => {
+      const s = await setup();
+      const before = await snapshot(s);
+
+      const response = await merge(s.app, s.cookie, s.food.id, { intoId: target(s) });
+
+      expect([response.statusCode, errorOf(response)]).toEqual([400, { code: 'INVALID_INPUT', message }]);
+      expect(await snapshot(s)).toEqual(before);
+    });
+
+    it('an archived target and a subcategory of one, with 409 CATEGORY_ARCHIVED', async () => {
+      const s = await setup();
+      await archive(s.app, s.cookie, s.shopping.id);
+      const before = await snapshot(s);
+
+      for (const intoId of [s.shopping.id, s.home.id]) {
+        const response = await merge(s.app, s.cookie, s.food.id, { intoId });
+        expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CATEGORY_ARCHIVED']);
+      }
+      expect(await snapshot(s)).toEqual(before);
+    });
+
+    it.each([
+      ['another key', { intoId: NO_SUCH_ID, userId: NO_SUCH_ID }],
+      ['no intoId', {}],
+      ['an intoId that is not a uuid', { intoId: 'Shopping' }],
+    ])('a body with %s, with 400', async (_label, body) => {
+      const s = await setup();
+      const before = await snapshot(s);
+
+      const response = await merge(s.app, s.cookie, s.food.id, body);
+
+      expect([response.statusCode, errorOf(response).code]).toEqual([400, 'INVALID_INPUT']);
+      expect(await snapshot(s)).toEqual(before);
+    });
+
+    it('no body at all, with 400', async () => {
+      const s = await setup();
+
+      const response = await s.app.inject({
+        method: 'POST',
+        url: `/api/categories/${s.food.id}/merge`,
+        headers: { cookie: s.cookie, origin: APP_URL },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(await list(s.app, s.cookie)).toHaveLength(24);
+    });
+  });
+
+  // The only test that the move and the delete are one transaction: the delete fails after the
+  // move has run, and the move must roll back with it.
+  it('rolls the move back when the delete fails, and answers 500', async () => {
+    const s = await setup();
+    // One statement per call: a prepared statement takes only one.
+    await s.db.execute(sql.raw(`
+      create function refuse_every_delete() returns trigger language plpgsql as $$
+      begin
+        raise exception 'no deletes in this test';
+      end
+      $$`));
+    await s.db.execute(sql.raw(`
+      create trigger refuse_category_delete before delete on categories
+        for each statement execute function refuse_every_delete()`));
+    const before = await snapshot(s);
+
+    const response = await merge(s.app, s.cookie, s.food.id, { intoId: s.home.id });
+
+    expect(response.statusCode).toBe(500);
+    expect(await snapshot(s)).toEqual(before);
+    const rows = await s.db.select({ categoryId: records.categoryId }).from(records);
+    expect(rows.map((row) => row.categoryId).sort()).toEqual([s.food.id, s.groceries.id, s.restaurants.id].sort());
+  });
 });
 
 describe('POST /api/categories/defaults', () => {

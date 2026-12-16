@@ -9,7 +9,7 @@ import {
   type RecordInput,
   type RecordKind,
 } from '@extracker/shared';
-import { categoryLabel, categoryTree } from './category-tree.ts';
+import { categoryLabel, fullCategoryTree, isArchivedInEffect } from './category-tree.ts';
 import { formatDate } from './dates.ts';
 import { formatMoney, formatPlainAmount, parseAmount, type ParsedAmount } from './money.ts';
 
@@ -66,7 +66,8 @@ export function sortedAccounts(accounts: Account[], locale: string): Account[] {
 
 /**
  * What a new record starts with: today, the kind asked for (an expense unless the address says
- * otherwise), and the account from the address, else the first by name (D20). The second account
+ * otherwise), and the account from the address, else the first by name (D20). Only active accounts
+ * take records, so an archived account in the address gives the first active one. The second account
  * of a transfer and the category start empty: choosing them is the point of the form.
  */
 export function emptyRecordForm(options: {
@@ -76,7 +77,10 @@ export function emptyRecordForm(options: {
   kind?: RecordKind | undefined;
   accountId?: string | null | undefined;
 }): RecordFormValues {
-  const sorted = sortedAccounts(options.accounts, options.locale);
+  const sorted = sortedAccounts(
+    options.accounts.filter((account) => !account.archived),
+    options.locale,
+  );
   const account = sorted.find((candidate) => candidate.id === options.accountId) ?? sorted[0];
   return {
     kind: options.kind ?? 'expense',
@@ -88,6 +92,20 @@ export function emptyRecordForm(options: {
     date: options.today,
     description: '',
   };
+}
+
+/**
+ * The archived account a record is on, on either side of a transfer, if it is on one. Such a record
+ * is frozen: it cannot be changed or deleted until the account is restored (D5).
+ */
+export function archivedAccountOf(record: MoneyRecord, accounts: Account[]): Account | undefined {
+  return accounts.find(
+    (account) => account.archived && (account.id === record.accountId || account.id === record.toAccountId),
+  );
+}
+
+export function isFrozen(record: MoneyRecord, accounts: Account[]): boolean {
+  return archivedAccountOf(record, accounts) !== undefined;
 }
 
 /** The record's own values, each amount as it would be typed in its account's currency. */
@@ -135,19 +153,25 @@ export interface CategoryOption {
 /**
  * The categories a record of this kind may use, in tree order: "Food", "Food › Groceries", "Food ›
  * Restaurants" (D16). A category with subcategories is a choice of its own (D10). Income takes the
- * income categories, expenses and refunds the expense ones, and a transfer none.
+ * income categories, expenses and refunds the expense ones, and a transfer none. What is archived
+ * in effect is left out (D9), except `keep`, the category the record already has, which the API
+ * lets it keep: it stays in its place, labelled "(archived)".
  */
-export function categoryOptions(categories: Category[], kind: RecordKind, locale: string): CategoryOption[] {
+export function categoryOptions(categories: Category[], kind: RecordKind, locale: string, keep?: string | null): CategoryOption[] {
   if (kind === 'transfer') return [];
-  const tree = categoryTree(categories, locale);
-  const nodes = kind === 'income' ? tree.income : tree.expense;
-  return nodes.flatMap((node) => [
-    { id: node.category.id, label: categoryLabel(node.category) },
-    ...node.subcategories.map((subcategory) => ({
-      id: subcategory.id,
-      label: categoryLabel(subcategory, node.category),
-    })),
-  ]);
+  const categoryKind = kind === 'income' ? 'income' : 'expense';
+  return fullCategoryTree(categories, locale)
+    .filter((node) => node.category.kind === categoryKind)
+    .flatMap((node) => [
+      { category: node.category, parent: undefined },
+      ...node.subcategories.map((subcategory) => ({ category: subcategory, parent: node.category })),
+    ])
+    .flatMap(({ category, parent }) => {
+      const archived = isArchivedInEffect(category, categories);
+      if (archived && category.id !== keep) return [];
+      const label = categoryLabel(category, parent);
+      return [{ id: category.id, label: archived ? `${label} (archived)` : label }];
+    });
 }
 
 /** "ING Checking, €3,486.15": the name, and the balance, so the choice tells where the money is. */

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Account, AccountTotal, AccountType, CreateAccountInput, UpdateAccountInput } from '@extracker/shared';
 import type { DrizzleDb } from './db/client.ts';
 import { accounts, records } from './db/schema.ts';
@@ -41,11 +41,13 @@ const columns = {
   openingBalanceMinor: accounts.openingBalanceMinor,
   openingDate: accounts.openingDate,
   balanceMinor,
+  archivedAt: accounts.archivedAt,
 };
 
-// The CHECK on the table keeps `type` to the shared list.
-function toAccount(row: Omit<Account, 'type'> & { type: string }): Account {
-  return { ...row, type: row.type as AccountType };
+// The CHECK on the table keeps `type` to the shared list. The response says whether the account is
+// archived, not when (D6).
+function toAccount({ archivedAt, ...row }: Omit<Account, 'type' | 'archived'> & { type: string; archivedAt: Date | null }): Account {
+  return { ...row, type: row.type as AccountType, archived: archivedAt !== null };
 }
 
 function isNameTaken(error: unknown) {
@@ -54,7 +56,20 @@ function isNameTaken(error: unknown) {
 }
 
 function nameTaken() {
-  return httpError(409, 'ACCOUNT_NAME_TAKEN', 'You already have an account with that name.');
+  // An archived account keeps its name (D3), and the person may not see it in the main list.
+  return httpError(
+    409,
+    'ACCOUNT_NAME_TAKEN',
+    'You already have an account with that name. An archived account may have it: rename that one, or restore it.',
+  );
+}
+
+function archived() {
+  return httpError(409, 'ACCOUNT_ARCHIVED', 'This account is archived. Restore it to change its opening balance or date.');
+}
+
+function owned(userId: string, id: string) {
+  return and(eq(accounts.id, id), eq(accounts.userId, userId));
 }
 
 // Sorted here, not with ORDER BY: Postgres sorts text by the database's collation and PGlite by
@@ -122,7 +137,7 @@ export async function updateAccount(
     openingBalanceMinor: input.openingBalanceMinor,
     openingDate: input.openingDate,
   };
-  const owned = and(eq(accounts.id, id), eq(accounts.userId, userId));
+  const ownedRow = owned(userId, id);
   // The opening date cannot move to or past the date of one of the account's records (D2): every
   // record is after it. In the same statement as the update, so no record can arrive in between.
   const noRecordOnOrBefore =
@@ -133,16 +148,29 @@ export async function updateAccount(
           where (${records.accountId} = ${accounts.id} or ${records.toAccountId} = ${accounts.id})
             and ${records.date} <= ${input.openingDate}
         )`;
+  // An archived account keeps its opening balance and date, which would move its balance off zero
+  // (D8). The edit form sends every field, so the values are compared, not their presence.
+  const openingSent = [
+    input.openingBalanceMinor === undefined ? undefined : eq(accounts.openingBalanceMinor, input.openingBalanceMinor),
+    input.openingDate === undefined ? undefined : eq(accounts.openingDate, input.openingDate),
+  ].filter((condition) => condition !== undefined);
+  const activeOrOpeningKept = openingSent.length === 0 ? undefined : or(isNull(accounts.archivedAt), and(...openingSent));
 
   try {
     // Drizzle skips undefined values, but refuses an update with nothing to set.
     const [row] = Object.values(changes).every((value) => value === undefined)
-      ? await db.select(columns).from(accounts).where(owned)
-      : await db.update(accounts).set(changes).where(and(owned, noRecordOnOrBefore)).returning(columns);
-    if (!row && noRecordOnOrBefore) {
-      // No row means no such account of this user, or an earlier record. Nothing was changed.
-      const [existing] = await db.select({ id: accounts.id }).from(accounts).where(owned);
-      if (existing) {
+      ? await db.select(columns).from(accounts).where(ownedRow)
+      : await db
+          .update(accounts)
+          .set(changes)
+          .where(and(ownedRow, activeOrOpeningKept, noRecordOnOrBefore))
+          .returning(columns);
+    if (!row && activeOrOpeningKept) {
+      // No row means no such account of this user, an archived one, or an earlier record, in that
+      // order. Nothing was changed.
+      const [existing] = await db.select({ archivedAt: accounts.archivedAt }).from(accounts).where(ownedRow);
+      if (existing?.archivedAt) throw archived();
+      if (existing && noRecordOnOrBefore) {
         throw httpError(409, 'RECORDS_BEFORE_OPENING_DATE', 'This account has records on or before that date. Choose an earlier date.');
       }
     }
@@ -150,6 +178,34 @@ export async function updateAccount(
   } catch (error) {
     throw isNameTaken(error) ? nameTaken() : error;
   }
+}
+
+/**
+ * Puts an account away (D2). Only at a zero balance, checked in the same statement, so no record can
+ * arrive in between; an account that is already archived stays as it is. Undefined when the account
+ * is not this user's or does not exist.
+ */
+export async function archiveAccount(db: DrizzleDb, userId: string, id: string): Promise<Account | undefined> {
+  const [row] = await db
+    .update(accounts)
+    .set({ archivedAt: sql`coalesce(${accounts.archivedAt}, now())` })
+    .where(and(owned(userId, id), or(isNotNull(accounts.archivedAt), sql`${balanceMinor} = 0`)))
+    .returning(columns);
+  if (row) return toAccount(row);
+
+  const [existing] = await db.select({ id: accounts.id }).from(accounts).where(owned(userId, id));
+  if (!existing) return undefined;
+  throw httpError(
+    409,
+    'ACCOUNT_NOT_EMPTY',
+    "This account's balance is not zero. Transfer what is left to another account, or record how it was spent, then archive it.",
+  );
+}
+
+/** Brings an archived account back. Undefined when the account is not this user's or does not exist. */
+export async function restoreAccount(db: DrizzleDb, userId: string, id: string): Promise<Account | undefined> {
+  const [row] = await db.update(accounts).set({ archivedAt: null }).where(owned(userId, id)).returning(columns);
+  return row && toAccount(row);
 }
 
 /** Whether an account was deleted. An account with records, on either side of a transfer, cannot be: 409. */
@@ -163,26 +219,29 @@ export async function deleteAccount(db: DrizzleDb, userId: string, id: string): 
   } catch (error) {
     const { code, constraint } = constraintOf(error);
     if (code === '23503' && (constraint === 'records_account_fk' || constraint === 'records_to_account_fk')) {
-      throw httpError(409, 'ACCOUNT_HAS_RECORDS', 'This account has records. Delete them first.');
+      throw httpError(409, 'ACCOUNT_HAS_RECORDS', 'This account has records, so it cannot be deleted. Archive it instead.');
     }
     throw error;
   }
 }
 
-/** What a record write needs to know about an account (D2, D7). */
+/** What a record write needs to know about an account (D2, D5, D7). */
 export interface RecordAccount {
   id: string;
   currency: string;
   openingDate: string;
+  archived: boolean;
 }
 
 /**
- * The given accounts of this user: currency for the transfer rule, opening date for the date rule.
- * An id that is missing, or another user's, is simply absent from the answer, and the two look the same.
+ * The given accounts of this user: currency for the transfer rule, opening date for the date rule,
+ * and whether it is archived, which freezes its records (D5). An id that is missing, or another
+ * user's, is simply absent from the answer, and the two look the same.
  */
 export async function accountsForRecord(db: DrizzleDb, userId: string, ids: string[]): Promise<RecordAccount[]> {
-  return db
-    .select({ id: accounts.id, currency: accounts.currency, openingDate: accounts.openingDate })
+  const rows = await db
+    .select({ id: accounts.id, currency: accounts.currency, openingDate: accounts.openingDate, archivedAt: accounts.archivedAt })
     .from(accounts)
     .where(and(eq(accounts.userId, userId), inArray(accounts.id, ids)));
+  return rows.map(({ archivedAt, ...row }) => ({ ...row, archived: archivedAt !== null }));
 }

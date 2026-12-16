@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import type { Account, AccountsResponse } from '@extracker/shared';
-import { accountsQuery } from './accounts.ts';
-import { groupAccounts, shareOfTotal } from './account-groups.ts';
+import { accountsQuery, accountsQueryKey, restoreAccount } from './accounts.ts';
+import { messageForAccountError } from './account-errors.ts';
+import { activeAccounts, archivedAccounts, groupAccounts, shareOfTotal } from './account-groups.ts';
 import { accountTypeLabel } from './account-types.ts';
 import { AccountFormDrawer } from './AccountForm.tsx';
 import { AccountRecordsView, type AccountRecordsState } from './AccountRecords.tsx';
@@ -33,6 +34,14 @@ export function AccountsPage({ drawer }: { drawer?: 'add' | 'edit' }) {
   const categories = useQuery(categoriesQuery);
   const recordsReady = records.data !== undefined && categories.data !== undefined;
 
+  // Restoring is one click on the archived account's details. The list is fetched again after a
+  // failure too: a 404 means the account is gone, and the page then leaves its address.
+  const queryClient = useQueryClient();
+  const restore = useMutation({
+    mutationFn: (accountId: string) => restoreAccount(accountId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: accountsQueryKey }),
+  });
+
   // An account that is gone, deleted in another tab for example, has no page.
   if (data && id && !data.accounts.some((account) => account.id === id)) return <Navigate to="/accounts" replace />;
 
@@ -45,6 +54,14 @@ export function AccountsPage({ drawer }: { drawer?: 'add' | 'edit' }) {
       data={data}
       selectedId={id}
       onRetry={() => void accounts.refetch()}
+      restore={{
+        pending: restore.isPending,
+        error:
+          restore.error && restore.variables !== undefined
+            ? { accountId: restore.variables, message: messageForAccountError(restore.error) }
+            : undefined,
+        onRestore: (accountId) => restore.mutate(accountId),
+      }}
       records={{
         month,
         status: recordsReady ? 'ready' : records.error || categories.error ? 'error' : 'loading',
@@ -79,13 +96,24 @@ export interface AccountsViewProps {
   onRetry: () => void;
   /** The selected account's records this month, for its details. */
   records: AccountRecordsState;
+  /** Restoring an archived account, from its details. */
+  restore: AccountRestore;
   /** The drawer, when one is open. */
   children?: ReactNode;
 }
 
-export function AccountsView({ locale, status, fetching, data, selectedId, onRetry, records, children }: AccountsViewProps) {
+export interface AccountRestore {
+  pending: boolean;
+  /** Why the last restore failed, for the account it was for. */
+  error: { accountId: string; message: string } | undefined;
+  onRestore: (accountId: string) => void;
+}
+
+export function AccountsView({ locale, status, fetching, data, selectedId, onRetry, records, restore, children }: AccountsViewProps) {
   const ready = status === 'ready' && data ? data : undefined;
   const hasAccounts = ready !== undefined && ready.accounts.length > 0;
+  // With every account archived, the "No active accounts" card has the button instead.
+  const hasActive = ready !== undefined && activeAccounts(ready.accounts).length > 0;
 
   return (
     <main className="page">
@@ -97,7 +125,7 @@ export function AccountsView({ locale, status, fetching, data, selectedId, onRet
             {summary(ready, locale)}
           </p>
         </div>
-        {hasAccounts && (
+        {hasActive && (
           <Link to="/accounts/new" className="btn">
             Add account
           </Link>
@@ -113,7 +141,7 @@ export function AccountsView({ locale, status, fetching, data, selectedId, onRet
       )}
       {ready &&
         (hasAccounts ? (
-          <AccountsLayout data={ready} locale={locale} selectedId={selectedId} records={records} />
+          <AccountsLayout data={ready} locale={locale} selectedId={selectedId} records={records} restore={restore} />
         ) : (
           <NoAccounts />
         ))}
@@ -122,10 +150,12 @@ export function AccountsView({ locale, status, fetching, data, selectedId, onRet
   );
 }
 
+/** The totals, which keep archived accounts (D2), and how many accounts are active. */
 function summary(data: AccountsResponse | undefined, locale: string): string {
   if (!data) return '';
-  const count = data.accounts.length;
-  if (count === 0) return 'No accounts yet';
+  if (data.accounts.length === 0) return 'No accounts yet';
+  const count = activeAccounts(data.accounts).length;
+  if (count === 0) return 'No active accounts';
   return `${formatTotals(data.totals, locale)} ${count === 1 ? 'in 1 account' : `across ${count} accounts`}`;
 }
 
@@ -146,24 +176,71 @@ function NoAccounts() {
   );
 }
 
+/** Every account is archived: the groups have nothing to show. */
+function NoActiveAccounts() {
+  return (
+    <section className="card empty-card" aria-labelledby="no-active-accounts">
+      <h2 id="no-active-accounts" className="h2">
+        No active accounts
+      </h2>
+      <p className="t2">Your accounts are all archived. Restore one from its details, or add an account.</p>
+      <Link to="/accounts/new" className="btn btn-primary">
+        Add account
+      </Link>
+    </section>
+  );
+}
+
+/** The archived accounts, closed until opened, below the groups. */
+function ArchivedAccounts({ accounts, selectedId, locale }: { accounts: Account[]; selectedId: string | undefined; locale: string }) {
+  return (
+    <details className="card group-card archived-card">
+      <summary className="group-head archived-summary">
+        <h2 className="t3 group-name">Archived accounts</h2>
+        <span className="t3 tnum">{accounts.length === 1 ? '1 account' : `${accounts.length} accounts`}</span>
+      </summary>
+      {accounts.map((account) => (
+        <Link
+          to={`/accounts/${account.id}`}
+          className="row account-row archived-row"
+          aria-current={account.id === selectedId ? 'true' : undefined}
+          key={account.id}
+        >
+          <span className="row-main">
+            <span className="clip row-name">{account.name}</span>
+            <span className="t3">{accountTypeLabel(account.type)}</span>
+          </span>
+          <span className="row-side">
+            <span className="tnum row-amount">{formatMoney(account.balanceMinor, account.currency, locale)}</span>
+          </span>
+        </Link>
+      ))}
+    </details>
+  );
+}
+
 function AccountsLayout({
   data,
   locale,
   selectedId,
   records,
+  restore,
 }: {
   data: AccountsResponse;
   locale: string;
   selectedId: string | undefined;
   records: AccountRecordsState;
+  restore: AccountRestore;
 }) {
-  const groups = groupAccounts(data.accounts, locale);
-  const first = groups[0]?.accounts[0];
+  const groups = groupAccounts(activeAccounts(data.accounts), locale);
+  const archived = archivedAccounts(data.accounts, locale);
+  const first = groups[0]?.accounts[0] ?? archived[0];
   const selected = data.accounts.find((account) => account.id === selectedId) ?? first;
 
   return (
     <div className="accounts-layout">
       <section aria-label="All accounts" className="accounts-list">
+        {groups.length === 0 && <NoActiveAccounts />}
         {groups.map((group) => (
           <div className="card group-card" key={group.institution ?? 'other'}>
             <div className="group-head">
@@ -194,8 +271,11 @@ function AccountsLayout({
             })}
           </div>
         ))}
+        {archived.length > 0 && <ArchivedAccounts accounts={archived} selectedId={selected?.id} locale={locale} />}
       </section>
-      {selected && <AccountDetails account={selected} accounts={data.accounts} locale={locale} records={records} />}
+      {selected && (
+        <AccountDetails account={selected} accounts={data.accounts} locale={locale} records={records} restore={restore} />
+      )}
     </div>
   );
 }
@@ -205,12 +285,17 @@ function AccountDetails({
   accounts,
   locale,
   records,
+  restore,
 }: {
   account: Account;
   accounts: Account[];
   locale: string;
   records: AccountRecordsState;
+  restore: AccountRestore;
 }) {
+  // A transfer needs this account active, and a second active account to move the money to.
+  const canTransfer = !account.archived && activeAccounts(accounts).length > 1;
+  const restoreError = restore.error?.accountId === account.id ? restore.error.message : null;
   return (
     <section className="card account-detail" aria-label="Account details">
       <div className="detail-head">
@@ -225,10 +310,15 @@ function AccountDetails({
             Opening balance {formatMoney(account.openingBalanceMinor, account.currency, locale)} on{' '}
             {formatDate(account.openingDate, locale)}. Records start the day after.
           </p>
+          {account.archived && <p className="t2">Archived. Its records are kept, and it is left out of the record form.</p>}
         </div>
         <div className="detail-actions">
-          {/* A transfer needs a second account to move the money to. */}
-          {accounts.length > 1 && (
+          {account.archived && (
+            <button type="button" className="btn" onClick={() => restore.onRestore(account.id)} disabled={restore.pending}>
+              {restore.pending ? 'Restoring…' : 'Restore account'}
+            </button>
+          )}
+          {canTransfer && (
             <Link
               to={drawerSearch(new URLSearchParams(), { mode: 'new', kind: 'transfer', accountId: account.id })}
               className="btn"
@@ -241,6 +331,11 @@ function AccountDetails({
           </Link>
         </div>
       </div>
+      {restoreError && (
+        <p className="form-error" role="alert">
+          {restoreError}
+        </p>
+      )}
       <AccountRecordsView account={account} accounts={accounts} locale={locale} {...records} />
     </section>
   );

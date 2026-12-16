@@ -31,6 +31,10 @@ export const categories = pgTable(
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
+    // When the category was put away; null while it is active. A subcategory of an archived
+    // category counts as archived too, whatever its own column says. Declared last: the
+    // insert-select in createCategory lists the columns in this order.
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
   },
   (table) => [
     // Keep in step with CATEGORY_KINDS and CATEGORY_COLORS in @extracker/shared. A test checks both.

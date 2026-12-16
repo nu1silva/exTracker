@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { AccountsResponse } from '@extracker/shared';
 import { accountsQuery } from './accounts.ts';
+import { activeAccounts } from './account-groups.ts';
 import { accountTypeLabel } from './account-types.ts';
 import { LoadError } from './LoadError.tsx';
 import { formatMoney } from './money.ts';
@@ -29,7 +30,9 @@ export interface AccountsCardViewProps {
 }
 
 export function AccountsCardView({ locale, status, fetching, data, onRetry }: AccountsCardViewProps) {
-  const accounts = status === 'ready' && data ? data.accounts : undefined;
+  const all = status === 'ready' && data ? data.accounts : undefined;
+  // Archived accounts are on the Accounts tab only.
+  const accounts = all && activeAccounts(all);
 
   return (
     <section className="card accounts-card" aria-labelledby="accounts-card-title">
@@ -49,7 +52,7 @@ export function AccountsCardView({ locale, status, fetching, data, onRetry }: Ac
       {status === 'error' && !accounts && (
         <LoadError title="Cannot load your accounts" fetching={fetching} onRetry={onRetry} />
       )}
-      {accounts && accounts.length === 0 && (
+      {all && all.length === 0 && (
         <p className="t2">
           No accounts yet.{' '}
           <Link to="/accounts/new" className="text-link">
@@ -57,6 +60,7 @@ export function AccountsCardView({ locale, status, fetching, data, onRetry }: Ac
           </Link>
         </p>
       )}
+      {all && all.length > 0 && accounts?.length === 0 && <p className="t2">No active accounts.</p>}
       {accounts && accounts.length > 0 && (
         <div className="card-rows">
           {accounts.map((account) => (

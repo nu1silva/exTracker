@@ -10,9 +10,9 @@ import {
 import { editCategoryPath, newCategoryPath, newSubcategoryPath, categoriesPath } from '../src/category-paths.ts';
 
 const id = '00000000-0000-4000-8000-000000000001';
-const food: Category = { id, parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
-const pay: Category = { id, parentId: null, name: 'Pay', kind: 'income', color: null };
-const groceries: Category = { id, parentId: '00000000-0000-4000-8000-000000000002', name: 'Groceries', kind: 'expense', color: null };
+const food: Category = { id, parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false };
+const pay: Category = { id, parentId: null, name: 'Pay', kind: 'income', color: null, archived: false };
+const groceries: Category = { id, parentId: '00000000-0000-4000-8000-000000000002', name: 'Groceries', kind: 'expense', color: null, archived: false };
 
 describe('the form’s starting values', () => {
   it('start an empty expense category in the suggested color', () => {

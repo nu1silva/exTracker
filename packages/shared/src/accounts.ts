@@ -76,6 +76,11 @@ export const accountSchema = z.object({
   openingDate: z.iso.date(),
   /** The opening balance until records exist to add to it. */
   balanceMinor: z.int(),
+  /**
+   * Put away, with a zero balance: left out of the record form and the main lists, and kept with
+   * its records. Still counted in the totals.
+   */
+  archived: z.boolean(),
 });
 
 /** The sum of the balances in one currency. There are no exchange rates, so currencies stay apart. */

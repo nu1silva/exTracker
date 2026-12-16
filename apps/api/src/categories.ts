@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   DEFAULT_CATEGORIES,
   type Category,
@@ -23,22 +24,39 @@ const columns = {
   name: categories.name,
   kind: categories.kind,
   color: categories.color,
+  archivedAt: categories.archivedAt,
 };
 
-// The CHECKs on the table keep `kind` and `color` to the shared lists.
-function toCategory(row: Omit<Category, 'kind' | 'color'> & { kind: string; color: string | null }): Category {
-  return { ...row, kind: row.kind as CategoryKind, color: row.color as CategoryColor | null };
+type CategoryRow = Omit<Category, 'kind' | 'color' | 'archived'> & {
+  kind: string;
+  color: string | null;
+  archivedAt: Date | null;
+};
+
+// The CHECKs on the table keep `kind` and `color` to the shared lists. The response says whether the
+// row itself is archived, not when (D6).
+function toCategory({ archivedAt, ...row }: CategoryRow): Category {
+  return { ...row, kind: row.kind as CategoryKind, color: row.color as CategoryColor | null, archived: archivedAt !== null };
 }
 
 /** The 409 for a name that is taken, worded by which index refused it. Anything else is not ours to explain. */
 function nameTaken(error: unknown) {
   const { code, constraint } = constraintOf(error);
   if (code !== '23505') return undefined;
+  // An archived category keeps its name (D3), and the person may not see it in the main list.
   if (constraint === 'categories_top_name_key') {
-    return httpError(409, 'CATEGORY_NAME_TAKEN', 'You already have a category with that name.');
+    return httpError(
+      409,
+      'CATEGORY_NAME_TAKEN',
+      'You already have a category with that name. An archived category may have it: rename that one, or restore it.',
+    );
   }
   if (constraint === 'categories_sub_name_key') {
-    return httpError(409, 'CATEGORY_NAME_TAKEN', 'That category already has a subcategory with that name.');
+    return httpError(
+      409,
+      'CATEGORY_NAME_TAKEN',
+      'That category already has a subcategory with that name. An archived one may have it: rename that one, or restore it.',
+    );
   }
   return undefined;
 }
@@ -57,9 +75,14 @@ export async function listCategories(db: DrizzleDb, userId: string): Promise<Cat
   return rows.map(toCategory).sort(byName);
 }
 
+function owned(userId: string, id: string) {
+  return and(eq(categories.id, id), eq(categories.userId, userId));
+}
+
 /**
  * Adds a category, or a subcategory when the input has a `parentId`. Undefined when that parent is
- * not this user's, does not exist, or is a subcategory itself: the three look the same on purpose.
+ * not this user's, does not exist, is a subcategory itself, or is archived (D9): the four look the
+ * same on purpose.
  */
 export async function createCategory(
   db: DrizzleDb,
@@ -76,7 +99,7 @@ export async function createCategory(
       return row && toCategory(row);
     }
 
-    // One statement takes the owner and the kind from the parent, and only finds a top-level
+    // One statement takes the owner and the kind from the parent, and only finds an active top-level
     // parent of this user. The table has no rule against a third level, so this is where it is kept.
     const parentId = input.parentId;
     const [row] = await db
@@ -94,9 +117,17 @@ export async function createCategory(
             color: sql<string | null>`null::text`.as('color'),
             createdAt: sql<Date>`now()`.as('created_at'),
             updatedAt: sql<Date>`now()`.as('updated_at'),
+            archivedAt: sql<Date | null>`null::timestamptz`.as('archived_at'),
           })
           .from(categories)
-          .where(and(eq(categories.id, parentId), eq(categories.userId, userId), isNull(categories.parentId))),
+          .where(
+            and(
+              eq(categories.id, parentId),
+              eq(categories.userId, userId),
+              isNull(categories.parentId),
+              isNull(categories.archivedAt),
+            ),
+          ),
       )
       .returning(columns);
     return row && toCategory(row);
@@ -118,13 +149,13 @@ export async function updateCategory(
   input: UpdateCategoryInput,
 ): Promise<Category | undefined> {
   const changes = { name: input.name, color: input.color };
-  const owned = and(eq(categories.id, id), eq(categories.userId, userId));
+  const ownedRow = owned(userId, id);
 
   try {
     // Drizzle skips undefined values, but refuses an update with nothing to set.
     const [row] = Object.values(changes).every((value) => value === undefined)
-      ? await db.select(columns).from(categories).where(owned)
-      : await db.update(categories).set(changes).where(owned).returning(columns);
+      ? await db.select(columns).from(categories).where(ownedRow)
+      : await db.update(categories).set(changes).where(ownedRow).returning(columns);
     return row && toCategory(row);
   } catch (error) {
     // Only the row knows its level, so the schema cannot refuse a color on a subcategory or on an
@@ -137,15 +168,74 @@ export async function updateCategory(
 }
 
 /**
+ * Puts a category away (D9). Its subcategories' rows do not change: they are archived in effect while
+ * it is, so restoring it brings back exactly the ones that were there. Archiving an archived category
+ * keeps its first time. Undefined when the category is not this user's or does not exist.
+ */
+export async function archiveCategory(db: DrizzleDb, userId: string, id: string): Promise<Category | undefined> {
+  const [row] = await db
+    .update(categories)
+    .set({ archivedAt: sql`coalesce(${categories.archivedAt}, now())` })
+    .where(owned(userId, id))
+    .returning(columns);
+  return row && toCategory(row);
+}
+
+/** Brings an archived category back. Undefined when the category is not this user's or does not exist. */
+export async function restoreCategory(db: DrizzleDb, userId: string, id: string): Promise<Category | undefined> {
+  const [row] = await db.update(categories).set({ archivedAt: null }).where(owned(userId, id)).returning(columns);
+  return row && toCategory(row);
+}
+
+// The parent of a row, for "archived in effect": a subcategory of an archived category is archived
+// too, whatever its own column says (D9).
+const parent = alias(categories, 'parent');
+const archivedInEffect = sql<boolean>`(${categories.archivedAt} is not null or ${parent.archivedAt} is not null)`;
+
+/**
+ * Whether a category of this user and of this kind is archived in effect, for a record write.
+ * Undefined when it is missing, another user's or of the other kind: the record's key would refuse
+ * it anyway, and the three look the same.
+ */
+export async function categoryForRecord(
+  db: DrizzleDb,
+  userId: string,
+  id: string,
+  kind: CategoryKind,
+): Promise<{ archived: boolean } | undefined> {
+  const [row] = await db
+    .select({ archived: archivedInEffect })
+    .from(categories)
+    .leftJoin(parent, eq(parent.id, categories.parentId))
+    .where(and(owned(userId, id), eq(categories.kind, kind)));
+  return row;
+}
+
+/** What a merge needs to know about a category (D10). */
+export interface MergeCategory {
+  id: string;
+  kind: CategoryKind;
+  parentId: string | null;
+  archived: boolean;
+}
+
+/** The given categories of this user, for the merge's checks. A missing one, or another user's, is absent. */
+export async function categoriesForMerge(db: DrizzleDb, userId: string, ids: string[]): Promise<MergeCategory[]> {
+  const rows = await db
+    .select({ id: categories.id, kind: categories.kind, parentId: categories.parentId, archived: archivedInEffect })
+    .from(categories)
+    .leftJoin(parent, eq(parent.id, categories.parentId))
+    .where(and(eq(categories.userId, userId), inArray(categories.id, ids)));
+  return rows.map((row) => ({ ...row, kind: row.kind as CategoryKind }));
+}
+
+/**
  * Whether a category was deleted. Its subcategories go with it, by the table's cascade, and a
  * record that uses the category or one of them stops the whole delete: 409 CATEGORY_HAS_RECORDS.
  */
 export async function deleteCategory(db: DrizzleDb, userId: string, id: string): Promise<boolean> {
   try {
-    const deleted = await db
-      .delete(categories)
-      .where(and(eq(categories.id, id), eq(categories.userId, userId)))
-      .returning({ id: categories.id });
+    const deleted = await db.delete(categories).where(owned(userId, id)).returning({ id: categories.id });
     return deleted.length > 0;
   } catch (error) {
     const { code, constraint } = constraintOf(error);

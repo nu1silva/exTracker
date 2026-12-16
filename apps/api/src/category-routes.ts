@@ -4,17 +4,21 @@ import {
   categoriesResponseSchema,
   categorySchema,
   createCategoryInputSchema,
+  mergeCategoryInputSchema,
   updateCategoryInputSchema,
   type CategoriesResponse,
   type Category,
 } from '@extracker/shared';
 import {
   addDefaultCategories,
+  archiveCategory,
   createCategory,
   deleteCategory,
   listCategories,
+  restoreCategory,
   updateCategory,
 } from './categories.ts';
+import { mergeCategory } from './category-merge.ts';
 import type { DrizzleDb } from './db/client.ts';
 import { httpError, parseBody } from './http-error.ts';
 import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
@@ -117,6 +121,48 @@ export async function categoryRoutes(app: FastifyInstance, { db }: CategoryRoute
       const category = await updateCategory(db, signedInUser(request).id, id, input);
       if (!category) throw notFound();
       return category;
+    },
+  );
+
+  // Archiving and restoring take no body and have their own routes, as for accounts (D7). A second
+  // click changes nothing.
+  app.post<{ Params: { id: string } }>(
+    '/api/categories/:id/archive',
+    { preHandler, schema: { response: { 200: categoryJsonSchema, 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema } } },
+    async (request): Promise<Category> => {
+      const category = await archiveCategory(db, signedInUser(request).id, categoryId(request.params));
+      if (!category) throw notFound();
+      return category;
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/categories/:id/restore',
+    { preHandler, schema: { response: { 200: categoryJsonSchema, 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema } } },
+    async (request): Promise<Category> => {
+      const category = await restoreCategory(db, signedInUser(request).id, categoryId(request.params));
+      if (!category) throw notFound();
+      return category;
+    },
+  );
+
+  // "Move records and delete" (D10): what a category with records offers in place of a plain delete,
+  // which still answers 409 CATEGORY_HAS_RECORDS. 404 NOT_FOUND is the category being deleted, 404
+  // CATEGORY_NOT_FOUND the one in the body.
+  app.post<{ Params: { id: string } }>(
+    '/api/categories/:id/merge',
+    {
+      preHandler,
+      schema: {
+        response: { 400: errorJsonSchema, 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema, 409: errorJsonSchema },
+      },
+    },
+    async (request, reply) => {
+      const id = categoryId(request.params);
+      const { intoId } = parseBody(mergeCategoryInputSchema, request.body);
+      const merged = await mergeCategory(db, signedInUser(request).id, id, intoId);
+      if (!merged) throw notFound();
+      return reply.code(204).send();
     },
   );
 

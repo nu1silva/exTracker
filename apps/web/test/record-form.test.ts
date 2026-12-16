@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { latestRecordDate, type Account, type Category, type MoneyRecord } from '@extracker/shared';
 import {
   accountOptionLabel,
+  archivedAccountOf,
   categoryOptions,
   changeField,
   changeKind,
@@ -9,6 +10,7 @@ import {
   emptyRecordForm,
   formFromRecord,
   formatRate,
+  isFrozen,
   needsAmountReceived,
   openingDateConflict,
   personalRate,
@@ -33,6 +35,7 @@ function account(n: number, overrides: Partial<Account>): Account {
     openingBalanceMinor: 0,
     openingDate: '2026-11-01',
     balanceMinor: 0,
+    archived: false,
     ...overrides,
   };
 }
@@ -45,7 +48,7 @@ const dinar = account(5, { name: 'Bahrain BHD', currency: 'BHD', balanceMinor: 5
 const accounts = [ing, cash, wise, yen, dinar];
 
 function category(n: number, overrides: Partial<Category>): Category {
-  return { id: id(100 + n), parentId: null, name: 'Category', kind: 'expense', color: 'orange', ...overrides };
+  return { id: id(100 + n), parentId: null, name: 'Category', kind: 'expense', color: 'orange', archived: false, ...overrides };
 }
 const food = category(1, { name: 'Food' });
 const groceries = category(2, { name: 'Groceries', parentId: food.id, color: null });
@@ -109,6 +112,46 @@ describe('emptyRecordForm', () => {
 
   it('has no account when there are none', () => {
     expect(emptyRecordForm({ ...options, accounts: [] }).accountId).toBe('');
+  });
+
+  it('chooses among active accounts only, so an archived one in the address gives the first active one', () => {
+    const closed = { ...dinar, archived: true };
+    const withClosed = [ing, cash, wise, yen, closed];
+
+    expect(emptyRecordForm({ ...options, accounts: withClosed }).accountId).toBe(cash.id);
+    expect(emptyRecordForm({ ...options, accounts: withClosed, accountId: closed.id }).accountId).toBe(cash.id);
+    expect(emptyRecordForm({ ...options, accounts: [closed] }).accountId).toBe('');
+  });
+});
+
+describe('isFrozen (D5)', () => {
+  const closed = { ...cash, archived: true };
+  const list = [ing, closed, wise];
+  const record = (overrides: Partial<MoneyRecord>): MoneyRecord => ({
+    id: id(500),
+    kind: 'expense',
+    date: '2026-11-24',
+    description: null,
+    accountId: ing.id,
+    amountMinor: 100,
+    categoryId: groceries.id,
+    toAccountId: null,
+    toAmountMinor: null,
+    ...overrides,
+  });
+
+  it('is true for a record on an archived account, on either side of a transfer', () => {
+    expect(isFrozen(record({ accountId: closed.id }), list)).toBe(true);
+    expect(isFrozen(record({ kind: 'transfer', categoryId: null, toAccountId: closed.id, toAmountMinor: 100 }), list)).toBe(true);
+    expect(isFrozen(record({ kind: 'transfer', accountId: closed.id, categoryId: null, toAccountId: ing.id, toAmountMinor: 100 }), list)).toBe(true);
+    expect(archivedAccountOf(record({ accountId: closed.id }), list)).toBe(closed);
+  });
+
+  it('is false for a record on active accounts, and for an account that is not in the list', () => {
+    expect(isFrozen(record({}), list)).toBe(false);
+    expect(isFrozen(record({ kind: 'transfer', categoryId: null, toAccountId: wise.id, toAmountMinor: 100 }), list)).toBe(false);
+    expect(isFrozen(record({ accountId: id(999) }), list)).toBe(false);
+    expect(archivedAccountOf(record({}), list)).toBeUndefined();
   });
 });
 
@@ -182,6 +225,24 @@ describe('categoryOptions', () => {
 
   it('is empty without categories of the kind', () => {
     expect(categoryOptions([salary], 'expense', 'en-IE')).toEqual([]);
+  });
+
+  it('leaves out what is archived in effect: an archived category with its subcategories, an archived subcategory (D9)', () => {
+    const list = [...categories.filter((c) => c !== food && c !== otherShopping), { ...food, archived: true }, { ...otherShopping, archived: true }];
+    expect(categoryOptions(list, 'expense', 'en-IE').map((option) => option.label)).toEqual(['Credit card bill', 'Shopping']);
+  });
+
+  it('keeps the record’s own category in its place, labelled archived, and only for its kind', () => {
+    const list = [...categories.filter((c) => c !== food), { ...food, archived: true }];
+    expect(categoryOptions(list, 'expense', 'en-IE', groceries.id)).toEqual([
+      { id: bill.id, label: 'Credit card bill' },
+      { id: groceries.id, label: 'Food › Groceries (archived)' },
+      { id: shopping.id, label: 'Shopping' },
+      { id: otherShopping.id, label: 'Shopping › Other' },
+    ]);
+    expect(categoryOptions(list, 'income', 'en-IE', groceries.id).map((option) => option.id)).toEqual([salary.id]);
+    // An active category is not labelled, whatever keep says.
+    expect(categoryOptions(categories, 'expense', 'en-IE', food.id)).toEqual(categoryOptions(categories, 'expense', 'en-IE'));
   });
 });
 

@@ -30,6 +30,9 @@ export const accounts = pgTable(
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
+    // When the account was put away; null while it is active. Only an account with a zero balance
+    // is archived, and it keeps its records and its name.
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
   },
   (table) => [
     // Keep in step with ACCOUNT_TYPES in @extracker/shared. A test checks it.

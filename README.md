@@ -8,7 +8,9 @@ and the dashboard. Totals are given for each currency. You can record what happe
 expenses, income, refunds and transfers between your accounts. The Records tab lists one month at a
 time, and an account's balance is its opening balance plus its records. There are no budgets yet.
 The Settings tab changes your name, base currency, number and date format, light or dark theme and
-password, and keeps your categories and their subcategories, which records use. Screen designs for
+password, and keeps your categories and their subcategories, which records use. An account or a
+category you no longer use can be archived, keeping its records, and a category with records can be
+deleted by moving them to another one. Screen designs for
 the planned app are in [docs/designs/v1](docs/designs/v1/README.md).
 
 ## Layout
@@ -91,8 +93,8 @@ Every new user starts with a suggested set (8 categories and 16 subcategories), 
 up. Someone who signed up before categories existed, or deleted them all, sees an empty list and
 can add the same set with **Add suggested categories**. Names are unique among your categories, and
 among the subcategories of one category, ignoring case: "Other" can be under Food and under
-Shopping. Every expense, income and refund has a category, and a category with records cannot be
-deleted yet.
+Shopping. Every expense, income and refund has a category. A category with records is archived, or
+deleted by moving its records to another category: see Archiving below.
 
 ### Records
 
@@ -110,11 +112,31 @@ the amount that arrived, and the app shows the rate you got.
 - **A record can be dated ahead**, up to a year after today, such as rent paid in advance. It counts
   in the balance at once. The dashboard's Latest records card shows the last 30 days up to today, so
   it waits for its day.
-- **An account or a category with records cannot be deleted yet.** Delete its records first. A
-  transfer counts for both of its accounts.
+- **An account with records cannot be deleted**: archive it instead (see Archiving below). A
+  transfer is a record of both of its accounts.
 - **The Records tab** shows one month, chosen with Previous and Next. The month, the account and
   the kind of record are in the address, so Back works and links to a filtered list can be shared;
   the text typed in the search box stays in the browser and is never sent or put in the address.
+
+### Archiving
+
+An account or a category you no longer use can be archived. It leaves the record form and the lists,
+and its records stay as they are.
+
+- **An account is archived at a zero balance**, with **Archive account** in its form. Transfer what is
+  left to another account, or record how it was spent, first. Archived accounts are listed under
+  **Archived accounts** on the Accounts tab, still count in the totals, and are restored from their
+  details.
+- **Records on an archived account cannot change.** They open read-only, transfers to or from it
+  included, because changing one would move its balance off zero. Restore the account to change or
+  delete them. An archived account can be renamed, but its opening balance and date cannot change.
+- **Archiving a category archives its subcategories with it**, and restoring it brings them back as
+  they were. A record keeps an archived category, also when it is changed, but a new record cannot
+  use one. Archived categories are listed under **Archived categories** in Settings.
+- **Names stay taken while archived.** To use a name again, rename the archived one, or restore it.
+- **A category with records is deleted by moving its records.** Deleting it asks for the category
+  that takes them, then **Move records and delete** moves the records of the category and of its
+  subcategories and deletes them, all or nothing. It cannot be undone.
 
 ### Open the app at its configured address
 

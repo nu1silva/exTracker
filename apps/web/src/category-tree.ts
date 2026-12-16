@@ -8,14 +8,29 @@ export interface CategoryNode {
 export interface CategoryTree {
   expense: CategoryNode[];
   income: CategoryNode[];
+  /**
+   * What is archived: each archived category with all its subcategories, then each archived
+   * subcategory of an active category, with its parent.
+   */
+  archived: ArchivedEntry[];
 }
 
+export type ArchivedEntry =
+  | { category: Category; parent: undefined; subcategories: Category[] }
+  | { category: Category; parent: Category; subcategories: [] };
+
 /**
- * Builds the two-level tree from the API's flat list: expense categories, then income, each sorted
- * by name in the user's locale (the API's own order is locale-free), with their sorted
- * subcategories. A subcategory whose parent is not in the list has no place and is left out.
+ * Whether a category is out of the record form: archived itself, or a subcategory of an archived
+ * category (D9). Restoring the parent brings back its subcategories as they were.
  */
-export function categoryTree(categories: Category[], locale: string): CategoryTree {
+export function isArchivedInEffect(category: Category, categories: Category[]): boolean {
+  if (category.archived) return true;
+  if (category.parentId === null) return false;
+  return categories.some((candidate) => candidate.id === category.parentId && candidate.archived);
+}
+
+/** Every category in tree order, archived ones included: expense, then income, each by name. */
+export function fullCategoryTree(categories: Category[], locale: string): CategoryNode[] {
   const collator = new Intl.Collator(locale);
   const byName = (a: Category, b: Category) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1);
   const nodes = categories
@@ -25,9 +40,37 @@ export function categoryTree(categories: Category[], locale: string): CategoryTr
       category,
       subcategories: categories.filter((candidate) => candidate.parentId === category.id).sort(byName),
     }));
+  return [...nodes.filter((node) => node.category.kind === 'expense'), ...nodes.filter((node) => node.category.kind === 'income')];
+}
+
+/**
+ * Builds the two-level tree from the API's flat list: expense categories, then income, each sorted
+ * by name in the user's locale (the API's own order is locale-free), with their sorted
+ * subcategories. A subcategory whose parent is not in the list has no place and is left out.
+ * The tree holds what is active; what is archived in effect is in `archived` (D11: the API
+ * returns every category, and the screens choose).
+ */
+export function categoryTree(categories: Category[], locale: string): CategoryTree {
+  const all = fullCategoryTree(categories, locale);
+  const active = all
+    .filter((node) => !node.category.archived)
+    .map((node) => ({ category: node.category, subcategories: node.subcategories.filter((sub) => !sub.archived) }));
+  const archived: ArchivedEntry[] = [
+    ...all
+      .filter((node) => node.category.archived)
+      .map((node) => ({ category: node.category, parent: undefined, subcategories: node.subcategories })),
+    ...all
+      .filter((node) => !node.category.archived)
+      .flatMap((node) =>
+        node.subcategories
+          .filter((sub) => sub.archived)
+          .map((sub) => ({ category: sub, parent: node.category, subcategories: [] as [] })),
+      ),
+  ];
   return {
-    expense: nodes.filter((node) => node.category.kind === 'expense'),
-    income: nodes.filter((node) => node.category.kind === 'income'),
+    expense: active.filter((node) => node.category.kind === 'expense'),
+    income: active.filter((node) => node.category.kind === 'income'),
+    archived,
   };
 }
 

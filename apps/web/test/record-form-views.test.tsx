@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import type { Account, Category } from '@extracker/shared';
+import type { Account, Category, MoneyRecord } from '@extracker/shared';
 import { RecordFormView, type RecordFormFields, type RecordFormViewProps } from '../src/RecordForm.tsx';
 import type { RecordFormValues } from '../src/record-form.ts';
 
@@ -26,6 +26,7 @@ function account(n: number, overrides: Partial<Account>): Account {
     openingBalanceMinor: 0,
     openingDate: '2026-11-01',
     balanceMinor: 0,
+    archived: false,
     ...overrides,
   };
 }
@@ -33,11 +34,11 @@ const ing = account(1, { name: 'ING Checking', balanceMinor: 348615 });
 const cash = account(2, { name: 'Cash', type: 'cash', balanceMinor: 9500 });
 const wise = account(3, { name: 'Wise USD', currency: 'USD', balanceMinor: 84240, openingDate: '2026-11-10' });
 
-const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
-const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null };
-const shopping: Category = { id: id(103), parentId: null, name: 'Shopping', kind: 'expense', color: 'green' };
-const other: Category = { id: id(104), parentId: shopping.id, name: 'Other', kind: 'expense', color: null };
-const salary: Category = { id: id(105), parentId: null, name: 'Salary', kind: 'income', color: null };
+const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false };
+const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null, archived: false };
+const shopping: Category = { id: id(103), parentId: null, name: 'Shopping', kind: 'expense', color: 'green', archived: false };
+const other: Category = { id: id(104), parentId: shopping.id, name: 'Other', kind: 'expense', color: null, archived: false };
+const salary: Category = { id: id(105), parentId: null, name: 'Salary', kind: 'income', color: null, archived: false };
 const categories = [food, groceries, shopping, other, salary];
 
 const values: RecordFormValues = {
@@ -92,6 +93,21 @@ function field(html: string, name: string): string {
 }
 
 const transfer: RecordFormValues = { ...values, kind: 'transfer', categoryId: '', toAccountId: cash.id };
+
+const archivedCash: Account = { ...cash, archived: true, balanceMinor: 0 };
+const onCash: MoneyRecord = {
+  id: id(501),
+  kind: 'expense',
+  date: '2026-11-20',
+  description: 'Bakery',
+  accountId: cash.id,
+  amountMinor: 450,
+  categoryId: groceries.id,
+  toAccountId: null,
+  toAmountMinor: null,
+};
+/** Editing a record on an archived account, which the drawer shows read-only (D5). */
+const frozen = () => props({ mode: 'edit' }, { record: onCash, accounts: [ing, archivedCash, wise] });
 
 describe('RecordFormView', () => {
   it('is titled Add record, or Edit record when editing', () => {
@@ -154,6 +170,26 @@ describe('RecordFormView', () => {
     expect(html).toMatch(/href="\/settings\/categories"[^>]*>Add one in Settings, Categories<\/a>/);
     const income = render(<RecordFormView {...props({}, { categories: [food], values: { ...values, kind: 'income' } })} />);
     expect(income).toContain('You have no income categories yet.');
+  });
+
+  it('leaves archived categories out, but keeps the record’s own, labelled archived (D9)', () => {
+    const archivedFood = { ...food, archived: true };
+    const list = [archivedFood, groceries, shopping, other, salary];
+    const add = render(<RecordFormView {...props({}, { categories: list, values: { ...values, categoryId: '' } })} />);
+    expect(add).not.toContain('Groceries');
+    expect(add).toContain('>Shopping › Other</option>');
+    const edit = render(<RecordFormView {...props({ mode: 'edit' }, { categories: list, record: onCash, accounts: [ing, cash, wise] })} />);
+    expect(edit).toContain(`<option value="${groceries.id}" selected="">Food › Groceries (archived)</option>`);
+    expect(edit).not.toContain('>Food</option>');
+  });
+
+  it('says when every category of the kind is archived, and points to Settings to restore one', () => {
+    const html = render(
+      <RecordFormView {...props({}, { categories: categories.map((category) => ({ ...category, archived: true })) })} />,
+    );
+    expect(html).toContain('Your expense categories are all archived.');
+    expect(html).toMatch(/href="\/settings\/categories"[^>]*>Restore one in Settings, Categories<\/a>/);
+    expect(html).not.toContain('name="categoryId"');
   });
 
   it('shows From and To, "Amount sent" and no category for a transfer', () => {
@@ -274,6 +310,8 @@ describe('RecordFormView', () => {
       props({ mode: 'edit' }, { confirmingDelete: true, errors: { amount: 'x', date: 'y' }, serverError: 'z' }),
       props({}, { values: { ...transfer, toAccountId: wise.id } }),
       props({}, { accounts: [] }),
+      frozen(),
+      props({}, { accounts: [archivedCash] }),
     ]) {
       expect(render(<RecordFormView {...values} />)).not.toMatch(/style=/);
     }
@@ -285,6 +323,62 @@ describe('RecordFormView', () => {
     expect(html).toMatch(/href="\/accounts\/new"[^>]*>Add account<\/a>/);
     expect(html).not.toContain('<form');
     expect(html).toContain('>Add record</h2>');
+  });
+
+  it('shows a record on an archived account read-only, with no form, Save or Delete (D5)', () => {
+    const html = render(<RecordFormView {...frozen()} />);
+    expect(html).toContain('>Record</h2>');
+    expect(html).toContain('Bakery');
+    expect(html).toContain('€4.50');
+    expect(html).toContain('This record is on Cash, which is archived. Restore the account to change or delete this record.');
+    expect(html).toMatch(new RegExp(`href="/accounts/${cash.id}"[^>]*>Go to Cash</a>`));
+    expect(html).toMatch(/<button type="button" class="btn">Close<\/button>/);
+    expect(html).not.toContain('<form');
+    expect(html).not.toContain('Save');
+    expect(html).not.toContain('Delete record');
+  });
+
+  it('shows a transfer read-only when only its other side is archived', () => {
+    const html = render(
+      <RecordFormView
+        {...props(
+          { mode: 'edit' },
+          {
+            record: { ...onCash, kind: 'transfer', categoryId: null, accountId: ing.id, toAccountId: cash.id, toAmountMinor: 450 },
+            accounts: [ing, archivedCash, wise],
+          },
+        )}
+      />,
+    );
+    expect(html).toContain('This record is on Cash, which is archived.');
+    expect(html).not.toContain('<form');
+  });
+
+  it('edits a record as usual when its accounts are active', () => {
+    const html = render(<RecordFormView {...props({ mode: 'edit' }, { record: onCash })} />);
+    expect(html).toContain('>Edit record</h2>');
+    expect(html).toContain('<form');
+  });
+
+  it('says to restore or add an account when every account is archived, and has no form', () => {
+    const html = render(<RecordFormView {...props({}, { accounts: [archivedCash] })} />);
+    expect(html).toContain('Your accounts are all archived. Restore one, or add an account.');
+    expect(html).toMatch(/href="\/accounts"[^>]*>Go to Accounts<\/a>/);
+    expect(html).toMatch(/href="\/accounts\/new"[^>]*>Add account<\/a>/);
+    expect(html).not.toContain('<form');
+  });
+
+  it('leaves archived accounts out of every account list', () => {
+    const add = render(<RecordFormView {...props({}, { accounts: [ing, archivedCash, wise] })} />);
+    expect(add).not.toContain('>Cash,');
+    expect(add).toContain('>ING Checking,');
+    const transferForm = render(
+      <RecordFormView
+        {...props({}, { accounts: [ing, archivedCash, wise], values: { ...transfer, toAccountId: wise.id } })}
+      />,
+    );
+    expect(transferForm).not.toContain('>Cash,');
+    expect(transferForm).toContain('>Wise USD,');
   });
 
   it('shows a loading line, with the title and Close and no form, until everything is in', () => {

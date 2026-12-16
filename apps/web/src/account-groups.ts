@@ -13,6 +13,22 @@ export interface AccountGroup {
 const OTHER = 'Other';
 
 /**
+ * The accounts that are in use: the ones the groups, the dashboard and the record form show. The API
+ * sends every account (D11), because a record of an archived account still needs its name.
+ */
+export function activeAccounts(accounts: Account[]): Account[] {
+  return accounts.filter((account) => !account.archived);
+}
+
+/** The archived accounts, by name in the person's language, for the Accounts tab's "Archived accounts". */
+export function archivedAccounts(accounts: Account[], locale: string): Account[] {
+  const byName = new Intl.Collator(locale);
+  return accounts
+    .filter((account) => account.archived)
+    .sort((a, b) => byName.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
+}
+
+/**
  * Groups accounts by institution. "bunq", "Bunq" and " bunq " are one institution, so the group is
  * named after the first account's spelling. Groups and the accounts in them are sorted by name;
  * accounts with no institution come last, under "Other".

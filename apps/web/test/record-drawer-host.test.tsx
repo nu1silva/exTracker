@@ -31,6 +31,7 @@ const account = (n: number, name: string, currency: string, balanceMinor: number
   openingBalanceMinor: balanceMinor,
   openingDate: '2026-01-01',
   balanceMinor,
+  archived: false,
 });
 const ing = account(1, 'ING Checking', 'EUR', 348615);
 const cash = account(2, 'Cash', 'EUR', 9500);
@@ -43,8 +44,8 @@ const accountsResponse = {
   ],
 };
 
-const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange' };
-const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null };
+const food: Category = { id: id(101), parentId: null, name: 'Food', kind: 'expense', color: 'orange', archived: false };
+const groceries: Category = { id: id(102), parentId: food.id, name: 'Groceries', kind: 'expense', color: null, archived: false };
 
 const record: MoneyRecord = {
   id: id(500),

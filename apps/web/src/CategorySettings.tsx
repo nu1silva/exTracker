@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { DEFAULT_CATEGORIES, type Category } from '@extracker/shared';
 import { addDefaultCategories, categoriesQueryKey } from './categories.ts';
 import { editCategoryPath, newCategoryPath } from './category-paths.ts';
-import { categoryTree, colorClass, type CategoryNode } from './category-tree.ts';
+import { categoryLabel, categoryTree, colorClass, type ArchivedEntry, type CategoryNode } from './category-tree.ts';
 import { isCategoryNameTaken, messageForCategoryError } from './category-errors.ts';
 import { FormError } from './auth-page.tsx';
 import { LoadError } from './LoadError.tsx';
@@ -48,11 +48,50 @@ function CategoryList({ title, nodes }: { title: string; nodes: CategoryNode[] }
   );
 }
 
+/**
+ * Archived categories, closed until opened, below the active ones: each archived category with its
+ * subcategories, then each archived subcategory of an active category, named with its parent.
+ */
+function ArchivedCategories({ entries }: { entries: ArchivedEntry[] }) {
+  return (
+    <details className="category-group archived-group">
+      <summary className="archived-summary">
+        <h3 className="category-group-title t3">Archived categories</h3>
+        <span className="t3 tnum">{entries.length}</span>
+      </summary>
+      <ul className="category-list">
+        {entries.map(({ category, parent, subcategories }) => {
+          const label = categoryLabel(category, parent);
+          return (
+            <li className={`category-row archived-row ${colorClass(category, parent)}`} key={category.id}>
+              <span className="swatch category-swatch" aria-hidden="true" />
+              <span className="category-row-text">
+                <span className="category-name">{label}</span>
+                {!parent && (
+                  <span className="t3">
+                    {subcategories.length > 0 ? subcategories.map((sub) => sub.name).join(', ') : 'No subcategories'}
+                  </span>
+                )}
+              </span>
+              <Link className="btn" to={editCategoryPath(category.id)} aria-label={`Edit ${label}`}>
+                Edit
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 /** The Categories section, from props only. CategorySettings holds its state. */
 export function CategorySettingsView(props: CategorySettingsViewProps) {
   const { status, categories, error } = props;
   const tree = categories ? categoryTree(categories, props.locale) : undefined;
-  const empty = tree !== undefined && tree.expense.length === 0 && tree.income.length === 0;
+  // The suggested set only for a list with nothing in it: with every category archived, its names
+  // are taken (D3), so adding it would fail.
+  const empty = categories !== undefined && categories.length === 0;
+  const allArchived = tree !== undefined && !empty && tree.expense.length === 0 && tree.income.length === 0;
 
   return (
     <section id="categories" className="card settings-card" aria-labelledby="categories-title">
@@ -93,10 +132,17 @@ export function CategorySettingsView(props: CategorySettingsViewProps) {
         </div>
       )}
 
+      {allArchived && (
+        <div className="category-empty">
+          <p>Your categories are all archived. Restore one, or add a category.</p>
+        </div>
+      )}
+
       {tree && !empty && (
         <>
           <CategoryList title="Expenses" nodes={tree.expense} />
           <CategoryList title="Income" nodes={tree.income} />
+          {tree.archived.length > 0 && <ArchivedCategories entries={tree.archived} />}
         </>
       )}
     </section>

@@ -91,7 +91,11 @@ export async function recordRoutes(app: FastifyInstance, { db }: RecordRoutesOpt
 
   app.delete<{ Params: { id: string } }>(
     '/api/records/:id',
-    { preHandler, schema: { response: { 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema } } },
+    {
+      preHandler,
+      // 409: the record is on an archived account (D5).
+      schema: { response: { 401: errorJsonSchema, 403: errorJsonSchema, 404: errorJsonSchema, 409: errorJsonSchema } },
+    },
     async (request, reply) => {
       const deleted = await deleteRecord(db, signedInUser(request).id, recordId(request.params));
       if (!deleted) throw notFound();

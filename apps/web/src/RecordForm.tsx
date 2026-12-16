@@ -12,15 +12,18 @@ import {
   type RecordKind,
 } from '@extracker/shared';
 import { accountsQuery, accountsQueryKey } from './accounts.ts';
+import { activeAccounts } from './account-groups.ts';
 import { ApiRequestError } from './api.ts';
 import { FormError } from './auth-page.tsx';
 import { categoriesQuery, categoriesQueryKey } from './categories.ts';
 import { todayIsoDate, formatDate } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
+import { RecordFactList } from './RecordFacts.tsx';
 import {
   RECORD_FORM_FIELDS,
   KIND_OPTIONS,
   accountOptionLabel,
+  archivedAccountOf,
   categoryOptions,
   changeField,
   changeKind,
@@ -41,6 +44,7 @@ import {
   type RecordFormValues,
 } from './record-form.ts';
 import { fieldForRecordError, isStaleChoice, messageForRecordError } from './record-errors.ts';
+import { formatRecordAmount, kindLabel, recordAmount, recordLookups, recordTitle } from './record-list.ts';
 import {
   createRecord,
   deleteRecord,
@@ -52,8 +56,11 @@ import {
 
 /** What the form needs once the accounts and the categories have loaded. */
 export interface RecordFormFields {
+  /** Every account, archived ones too: a record names them. The selects offer only active ones. */
   accounts: Account[];
   categories: Category[];
+  /** The record being edited. On an archived account it is shown read-only (D5). */
+  record?: MoneyRecord | undefined;
   locale: string;
   values: RecordFormValues;
   errors: RecordFormErrors;
@@ -148,7 +155,71 @@ export function RecordFormView({ mode, status, fetching, onRetry, onClose, form 
     );
   }
 
+  const frozenBy = form.record ? archivedAccountOf(form.record, form.accounts) : undefined;
+  if (form.record && frozenBy) {
+    return <FrozenRecord record={form.record} account={frozenBy} form={form} onClose={onClose} />;
+  }
+
+  if (activeAccounts(form.accounts).length === 0) {
+    return (
+      <div className="drawer-body">
+        <DrawerHead title={title} onClose={onClose} />
+        <p>Your accounts are all archived. Restore one, or add an account.</p>
+        <div className="drawer-actions">
+          <Link to="/accounts" className="btn btn-primary">
+            Go to Accounts
+          </Link>
+          <Link to="/accounts/new" className="btn">
+            Add account
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return <RecordFields mode={mode} title={title} onClose={onClose} form={form} />;
+}
+
+/**
+ * A record on an archived account, read-only (D5): changing or deleting it would move that account's
+ * balance off zero. The way to change it is to restore the account, which its page offers.
+ */
+function FrozenRecord({
+  record,
+  account,
+  form,
+  onClose,
+}: {
+  record: MoneyRecord;
+  account: Account;
+  form: RecordFormFields;
+  onClose: () => void;
+}) {
+  const lookups = recordLookups(form.accounts, form.categories);
+  return (
+    <div className="drawer-body">
+      <DrawerHead title="Record" onClose={onClose} />
+      <div className="record-details-head">
+        <span className="t3">{kindLabel(record.kind)}</span>
+        <p className="h2 record-details-title">{recordTitle(record, lookups)}</p>
+        <span className="figure record-details-amount tnum">
+          {formatRecordAmount(recordAmount(record, lookups), form.locale)}
+        </span>
+      </div>
+      <RecordFactList record={record} lookups={lookups} locale={form.locale} />
+      <p>
+        This record is on {account.name}, which is archived. Restore the account to change or delete this record.
+      </p>
+      <div className="drawer-actions">
+        <Link to={`/accounts/${account.id}`} className="btn btn-primary">
+          Go to {account.name}
+        </Link>
+        <button type="button" className="btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function AccountSelect(props: {
@@ -203,11 +274,17 @@ function RecordFields({
 }) {
   const { accounts, categories, locale, values, errors, serverError, pending, today, confirmingDelete } = form;
   const editing = mode === 'edit';
+  // Only active accounts take records (D5). A record on an archived one never gets here.
+  const choosable = activeAccounts(accounts);
   const transfer = values.kind === 'transfer';
   const from = accounts.find((account) => account.id === values.accountId);
   const to = transfer ? accounts.find((account) => account.id === values.toAccountId) : undefined;
   const received = transfer && needsAmountReceived(from, to);
-  const categoryChoices = categoryOptions(categories, values.kind, locale);
+  // A record keeps its category when that is archived (D9): the API allows it, and the select shows it.
+  const categoryChoices = categoryOptions(categories, values.kind, locale, form.record?.categoryId);
+  const categoryKind = values.kind === 'income' ? 'income' : 'expense';
+  // With no choice left, whether that is because every category of the kind is archived.
+  const allArchived = categoryChoices.length === 0 && categories.some((category) => category.kind === categoryKind);
   const preview = previewRecordForm(values, accounts, locale);
   const datePreview = /^\d{4}-\d{2}-\d{2}$/.test(values.date) ? formatDate(values.date, locale) : '';
   // The date is refused because of an account's opening date: the way out is that account's form.
@@ -269,7 +346,7 @@ function RecordFields({
             field="accountId"
             label="From"
             value={values.accountId}
-            accounts={accounts}
+            accounts={choosable}
             locale={locale}
             error={errors.accountId}
             onChange={(value) => form.onChange('accountId', value)}
@@ -278,7 +355,7 @@ function RecordFields({
             field="toAccountId"
             label="To"
             value={values.toAccountId}
-            accounts={accounts}
+            accounts={choosable}
             locale={locale}
             without={values.accountId}
             error={errors.toAccountId}
@@ -340,9 +417,11 @@ function RecordFields({
           ) : (
             <div className="form-field">
               <p className="t2 field-note" id="record-categoryId-hint">
-                You have no {values.kind === 'income' ? 'income' : 'expense'} categories yet.{' '}
+                {allArchived
+                  ? `Your ${categoryKind} categories are all archived.`
+                  : `You have no ${categoryKind} categories yet.`}{' '}
                 <Link to="/settings/categories" className="text-link">
-                  Add one in Settings, Categories
+                  {allArchived ? 'Restore one in Settings, Categories' : 'Add one in Settings, Categories'}
                 </Link>
                 .
               </p>
@@ -353,7 +432,7 @@ function RecordFields({
             field="accountId"
             label="Account"
             value={values.accountId}
-            accounts={accounts}
+            accounts={choosable}
             locale={locale}
             error={errors.accountId}
             onChange={(value) => form.onChange('accountId', value)}
@@ -640,6 +719,7 @@ function RecordFormState(props: {
       form={{
         accounts,
         categories,
+        record,
         locale: user.locale,
         values,
         errors,

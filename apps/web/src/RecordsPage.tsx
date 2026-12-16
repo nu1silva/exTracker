@@ -3,10 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Account, Category, MoneyRecord, RecordKind } from '@extracker/shared';
 import { accountsQuery } from './accounts.ts';
+import { activeAccounts, archivedAccounts } from './account-groups.ts';
 import { ApiRequestError } from './api.ts';
 import { categoriesQuery } from './categories.ts';
 import { formatDay, formatMonth, monthOf, monthRange, shiftMonth, todayIsoDate } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
+import { RecordFactList } from './RecordFacts.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
 import { KIND_OPTIONS, drawerSearch } from './record-form.ts';
 import {
@@ -21,7 +23,6 @@ import {
   recordAccountText,
   recordAmount,
   recordCategoryText,
-  recordFacts,
   recordLookups,
   recordSwatchClass,
   recordTitle,
@@ -173,6 +174,8 @@ export function RecordsView(props: RecordsViewProps) {
   const summary = ready && lookups ? summaryText(shown.length, inAndOut(shown, lookups), locale) : '';
   const selected = selectedOf(props, shown);
   const filtered = accountId !== undefined || props.kind !== undefined || props.search.trim() !== '';
+  // Archived accounts keep their records, so the filter still offers them, apart.
+  const archived = ready ? archivedAccounts(ready.accounts, locale) : [];
 
   return (
     <main className="page">
@@ -209,11 +212,20 @@ export function RecordsView(props: RecordsViewProps) {
                 onChange={(event) => props.onAccount(event.target.value || undefined)}
               >
                 <option value="">All accounts</option>
-                {ready.accounts.map((account) => (
+                {activeAccounts(ready.accounts).map((account) => (
                   <option value={account.id} key={account.id}>
                     {account.name}
                   </option>
                 ))}
+                {archived.length > 0 && (
+                  <optgroup label="Archived">
+                    {archived.map((account) => (
+                      <option value={account.id} key={account.id}>
+                        {account.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label className="label records-search">
@@ -348,19 +360,7 @@ function RecordDetails(
               {formatRecordAmount(recordAmount(selected, lookups), locale)}
             </span>
           </div>
-          <dl className="record-facts">
-            {recordFacts(selected, lookups, locale).map((fact) => (
-              <div className="record-fact" key={fact.label}>
-                <dt className="t2">{fact.label}</dt>
-                <dd className="tnum record-fact-value">
-                  {fact.swatchClass && (
-                    <span className={`swatch category-swatch ${fact.swatchClass}`} aria-hidden="true" />
-                  )}
-                  {fact.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <RecordFactList record={selected} lookups={lookups} locale={locale} />
           <div className="drawer-actions">
             <Link to={props.editSearch(selected.id)} className="btn">
               Edit

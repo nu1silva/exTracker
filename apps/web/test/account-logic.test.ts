@@ -10,7 +10,7 @@ import {
   validateAccountForm,
   type AccountFormValues,
 } from '../src/account-form.ts';
-import { groupAccounts, institutionNames, shareOfTotal } from '../src/account-groups.ts';
+import { activeAccounts, archivedAccounts, groupAccounts, institutionNames, shareOfTotal } from '../src/account-groups.ts';
 import { accountTypeLabel } from '../src/account-types.ts';
 
 let nextId = 0;
@@ -25,6 +25,7 @@ function account(overrides: Partial<Account> = {}): Account {
     openingBalanceMinor: 0,
     openingDate: '2026-11-01',
     balanceMinor: 0,
+    archived: false,
     ...overrides,
   };
 }
@@ -112,6 +113,24 @@ describe('groupAccounts', () => {
   });
 });
 
+describe('activeAccounts and archivedAccounts', () => {
+  it('split the list, the archived ones by name in the locale', () => {
+    const ing = account({ name: 'ING' });
+    const zeta = account({ name: 'Zeta', archived: true });
+    const oslo = account({ name: 'Östen', archived: true });
+    const old = account({ name: 'Oscar', archived: true });
+
+    expect(activeAccounts([zeta, ing, oslo])).toEqual([ing]);
+    expect(archivedAccounts([zeta, ing, oslo, old], 'sv-SE').map((a) => a.name)).toEqual(['Oscar', 'Zeta', 'Östen']);
+    expect(archivedAccounts([zeta, ing, oslo, old], 'en-IE').map((a) => a.name)).toEqual(['Oscar', 'Östen', 'Zeta']);
+  });
+
+  it('give empty lists when there is nothing to split', () => {
+    expect(activeAccounts([])).toEqual([]);
+    expect(archivedAccounts([account()], 'en-IE')).toEqual([]);
+  });
+});
+
 describe('institutionNames', () => {
   it('lists each institution once, as the first account spells it, and never "Other"', () => {
     const names = institutionNames(
@@ -157,15 +176,25 @@ describe('messageForAccountError', () => {
   const apiError = (status: number, code: string) => new ApiRequestError(status, { code, message: 'machine words' });
 
   it.each([
-    ['ACCOUNT_NAME_TAKEN', 409, 'You already have an account with that name.'],
+    [
+      'ACCOUNT_NAME_TAKEN',
+      409,
+      'You already have an account with that name. An archived account may have it: rename that one, or restore it.',
+    ],
     ['NOT_FOUND', 404, 'This account no longer exists.'],
     ['INVALID_INPUT', 400, 'Some of the details are not valid. Check them and try again.'],
     ['RECORDS_BEFORE_OPENING_DATE', 409, 'This account has records on or before that date. Choose an earlier date.'],
     [
       'ACCOUNT_HAS_RECORDS',
       409,
-      'This account has records, so it cannot be deleted. Delete those records, or move them to another account, first.',
+      'This account has records, so it cannot be deleted. Archive it instead: it keeps its records and leaves the record form.',
     ],
+    [
+      'ACCOUNT_NOT_EMPTY',
+      409,
+      "This account's balance is not zero. Transfer what is left to another account, or record how it was spent, then archive it.",
+    ],
+    ['ACCOUNT_ARCHIVED', 409, 'This account is archived. Restore it to change its opening balance or date.'],
   ])('says what %s means', (code, status, message) => {
     expect(messageForAccountError(apiError(status, code))).toBe(message);
   });

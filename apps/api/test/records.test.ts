@@ -720,6 +720,157 @@ describe('moving the opening date (D2)', () => {
   });
 });
 
+describe('an archived account (D5)', () => {
+  /**
+   * "Old", opened at zero, with a transfer in, a transfer out and an expense that bring it back to
+   * zero, then archived. Its records touch it on both sides of a transfer.
+   */
+  async function withArchived() {
+    const s = await setup();
+    const old = await addAccount(s.app, s.cookie, { ...SAVINGS, name: 'Old', openingBalanceMinor: 0 });
+    const transferIn = await addRecord(s, transfer(s, { accountId: s.savings.id, toAccountId: old.id, amountMinor: 1500, toAmountMinor: 1500 }));
+    const transferOut = await addRecord(s, transfer(s, { accountId: old.id, toAccountId: s.ing.id, amountMinor: 500, toAmountMinor: 500 }));
+    const spent = await addRecord(s, expense(s, { accountId: old.id, amountMinor: 1000 }));
+    const archived = await call(s.app, 'POST', `/api/accounts/${old.id}/archive`, s.cookie);
+    if (archived.statusCode !== 200) throw new Error(`archive failed: ${archived.statusCode} ${archived.body}`);
+    return { ...s, old, frozen: [transferIn, transferOut, spent] };
+  }
+
+  const get = (s: Setup, id: string) => call(s.app, 'GET', `/api/records/${id}`, s.cookie);
+
+  it.each([
+    ['an expense on it', (s: Setup, old: string) => expense(s, { accountId: old })],
+    ['a transfer from it', (s: Setup, old: string) => transfer(s, { accountId: old, toAccountId: s.savings.id, amountMinor: 1, toAmountMinor: 1 })],
+    ['a transfer to it', (s: Setup, old: string) => transfer(s, { accountId: s.savings.id, toAccountId: old, amountMinor: 1, toAmountMinor: 1 })],
+  ])('refuses %s with 409 ACCOUNT_ARCHIVED, and writes nothing', async (_label, body) => {
+    const s = await withArchived();
+
+    const response = await post(s, body(s, s.old.id));
+
+    expect([response.statusCode, errorOf(response).code]).toEqual([409, 'ACCOUNT_ARCHIVED']);
+    expect(await s.db.select().from(records)).toHaveLength(3);
+  });
+
+  it('refuses to replace or delete its records, on either side of a transfer, and changes nothing', async () => {
+    const s = await withArchived();
+
+    for (const record of s.frozen) {
+      // The body moves the record to active accounts, so only the record's own accounts can refuse it.
+      const replaced = await call(s.app, 'PUT', `/api/records/${record.id}`, s.cookie, expense(s));
+      const deleted = await call(s.app, 'DELETE', `/api/records/${record.id}`, s.cookie);
+
+      expect([replaced.statusCode, errorOf(replaced).code]).toEqual([409, 'ACCOUNT_ARCHIVED']);
+      expect([deleted.statusCode, errorOf(deleted).code]).toEqual([409, 'ACCOUNT_ARCHIVED']);
+      expect(moneyRecordSchema.parse((await get(s, record.id)).json())).toEqual(record);
+    }
+    expect((await balances(s)).byName.Old).toBe(0);
+  });
+
+  it('lets its records be replaced and deleted again once it is restored', async () => {
+    const s = await withArchived();
+    const [transferIn, , spent] = s.frozen;
+    await call(s.app, 'POST', `/api/accounts/${s.old.id}/restore`, s.cookie);
+
+    const replaced = await call(s.app, 'PUT', `/api/records/${spent?.id}`, s.cookie, expense(s, { accountId: s.old.id, amountMinor: 900 }));
+    const deleted = await call(s.app, 'DELETE', `/api/records/${transferIn?.id}`, s.cookie);
+
+    expect(replaced.statusCode).toBe(200);
+    expect(deleted.statusCode).toBe(204);
+  });
+
+  it('refuses to move a record of an active account onto it', async () => {
+    const s = await withArchived();
+    const mine = await addRecord(s, expense(s));
+
+    const moved = await call(s.app, 'PUT', `/api/records/${mine.id}`, s.cookie, expense(s, { accountId: s.old.id }));
+    const transferred = await call(s.app, 'PUT', `/api/records/${mine.id}`, s.cookie, transfer(s, { toAccountId: s.old.id, toAmountMinor: 50000 }));
+
+    for (const response of [moved, transferred]) {
+      expect([response.statusCode, errorOf(response).code]).toEqual([409, 'ACCOUNT_ARCHIVED']);
+    }
+    expect(moneyRecordSchema.parse((await get(s, mine.id)).json())).toEqual(mine);
+  });
+
+  it("answers 404 for another user's frozen record, as for any other", async () => {
+    const s = await withArchived();
+    const [record] = s.frozen;
+    const theirs = { kind: 'expense', date: '2026-11-24', accountId: s.alexAccount.id, amountMinor: 1, categoryId: s.alexFood.id };
+
+    const replaced = await call(s.app, 'PUT', `/api/records/${record?.id}`, s.alexCookie, theirs);
+    const deleted = await call(s.app, 'DELETE', `/api/records/${record?.id}`, s.alexCookie);
+    const missing = await call(s.app, 'DELETE', `/api/records/${NO_SUCH_ID}`, s.alexCookie);
+
+    expect([replaced.statusCode, errorOf(replaced).code]).toEqual([404, 'NOT_FOUND']);
+    expect([deleted.statusCode, deleted.json()]).toEqual([missing.statusCode, missing.json()]);
+    expect(await s.db.select().from(records)).toHaveLength(3);
+  });
+});
+
+describe('an archived category (D9)', () => {
+  const archive = (s: Setup, id: string) => call(s.app, 'POST', `/api/categories/${id}/archive`, s.cookie);
+
+  it('is refused for a new record, and so is a subcategory of one, with 409 CATEGORY_ARCHIVED', async () => {
+    const s = await setup();
+    const takeaway = (await categoriesOf(s.app, s.cookie)).find((c) => c.name === 'Restaurants');
+    await archive(s, s.creditCard.id);
+    await archive(s, s.food.id);
+
+    for (const categoryId of [s.creditCard.id, s.food.id, s.groceries.id, takeaway?.id]) {
+      const response = await post(s, expense(s, { categoryId }));
+      expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CATEGORY_ARCHIVED']);
+    }
+    expect(await s.db.select().from(records)).toHaveLength(0);
+  });
+
+  it('still answers 404 for one of the wrong kind or another user’s, not 409', async () => {
+    const s = await setup();
+    await archive(s, s.salary.id);
+    await call(s.app, 'POST', `/api/categories/${s.alexFood.id}/archive`, s.alexCookie);
+
+    const wrongKind = await post(s, expense(s, { categoryId: s.salary.id }));
+    const theirs = await post(s, expense(s, { categoryId: s.alexFood.id }));
+
+    for (const response of [wrongKind, theirs]) {
+      expect([response.statusCode, errorOf(response).code]).toEqual([404, 'CATEGORY_NOT_FOUND']);
+    }
+  });
+
+  it('stays on a record that has it, which can still be edited', async () => {
+    const s = await setup();
+    const record = await addRecord(s, expense(s, { categoryId: s.groceries.id }));
+    await archive(s, s.food.id);
+
+    const response = await call(s.app, 'PUT', `/api/records/${record.id}`, s.cookie, expense(s, { categoryId: s.groceries.id, amountMinor: 999, description: 'Corrected' }));
+
+    expect(response.statusCode).toBe(200);
+    expect(moneyRecordSchema.parse(response.json())).toMatchObject({ categoryId: s.groceries.id, amountMinor: 999, description: 'Corrected' });
+  });
+
+  it('cannot be chosen for a record that had another category, and the record stays as it was', async () => {
+    const s = await setup();
+    const record = await addRecord(s, expense(s, { categoryId: s.creditCard.id }));
+    await archive(s, s.food.id);
+
+    const response = await call(s.app, 'PUT', `/api/records/${record.id}`, s.cookie, expense(s, { categoryId: s.groceries.id }));
+
+    expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CATEGORY_ARCHIVED']);
+    expect(moneyRecordSchema.parse((await call(s.app, 'GET', `/api/records/${record.id}`, s.cookie)).json())).toEqual(record);
+  });
+
+  it("answers 404, not 409, for another user's record with an archived category in the body", async () => {
+    const s = await setup();
+    const record = await addRecord(s, expense(s));
+    const alexList = await categoriesOf(s.app, s.alexCookie);
+    const alexGroceries = alexList.find((c) => c.name === 'Groceries');
+    await call(s.app, 'POST', `/api/categories/${s.alexFood.id}/archive`, s.alexCookie);
+    const body = { kind: 'expense', date: '2026-11-24', accountId: s.alexAccount.id, amountMinor: 1, categoryId: alexGroceries?.id };
+
+    const response = await call(s.app, 'PUT', `/api/records/${record.id}`, s.alexCookie, body);
+
+    expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+  });
+});
+
 describe('deleting an account or a category that has records (D12)', () => {
   it('answers 409 ACCOUNT_HAS_RECORDS for an account on either side of a transfer, and deletes nothing', async () => {
     const s = await setup();

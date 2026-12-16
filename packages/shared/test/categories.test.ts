@@ -10,6 +10,7 @@ import {
   categoryKindSchema,
   categoryNameSchema,
   categorySchema,
+  mergeCategoryInputSchema,
   createCategoryInputSchema,
   updateCategoryInputSchema,
 } from '../src/categories.ts';
@@ -22,6 +23,7 @@ const validCategory = {
   name: 'Housing',
   kind: 'expense',
   color: 'purple',
+  archived: false,
 } as const;
 
 /** The first problem the way the API reports it: the field, then the message. */
@@ -164,6 +166,23 @@ describe('updateCategoryInputSchema', () => {
   });
 });
 
+describe('mergeCategoryInputSchema', () => {
+  it('takes the id of the category that receives the records', () => {
+    expect(mergeCategoryInputSchema.parse({ intoId: parentId })).toEqual({ intoId: parentId });
+  });
+
+  it('needs a uuid', () => {
+    expect(firstIssue(mergeCategoryInputSchema.safeParse({}))).toBe('intoId: Choose a category');
+    expect(firstIssue(mergeCategoryInputSchema.safeParse({ intoId: 'food' }))).toBe('intoId: Choose a category');
+    expect(mergeCategoryInputSchema.safeParse({ intoId: null }).success).toBe(false);
+  });
+
+  it('is strict', () => {
+    expect(mergeCategoryInputSchema.safeParse({ intoId: parentId, userId: parentId }).success).toBe(false);
+    expect(mergeCategoryInputSchema.safeParse({ intoId: parentId, id: parentId }).success).toBe(false);
+  });
+});
+
 describe('categorySchema and categoriesResponseSchema', () => {
   it('accepts a category, an income category and a subcategory', () => {
     expect(categorySchema.parse(validCategory)).toEqual(validCategory);
@@ -178,6 +197,13 @@ describe('categorySchema and categoriesResponseSchema', () => {
     expect(categorySchema.safeParse({ ...validCategory, id: 'x' }).success).toBe(false);
     const { parentId: _omitted, ...withoutParent } = validCategory;
     expect(categorySchema.safeParse(withoutParent).success).toBe(false);
+  });
+
+  it('needs archived, as a boolean', () => {
+    expect(categorySchema.parse({ ...validCategory, archived: true }).archived).toBe(true);
+    const { archived: _omitted, ...withoutArchived } = validCategory;
+    expect(categorySchema.safeParse(withoutArchived).success).toBe(false);
+    expect(categorySchema.safeParse({ ...validCategory, archived: 'yes' }).success).toBe(false);
   });
 
   it('keeps the list in an object, so a field can be added later', () => {
