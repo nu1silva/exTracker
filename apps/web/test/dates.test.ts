@@ -11,6 +11,7 @@ import {
   formatMonthName,
   formatShortDay,
   formatShortMonth,
+  formatShortMonthYear,
   monthOf,
   monthRange,
   shiftMonth,
@@ -253,5 +254,16 @@ describe('formatShortMonth, formatDayMonth and daysInMonth', () => {
     expect(daysInMonth('2028-02')).toBe(29);
     expect(daysInMonth('2100-02')).toBe(28);
     expect(daysInMonth('2000-02')).toBe(29);
+  });
+});
+
+describe('formatShortMonthYear', () => {
+  it('writes the month and the year, for the end of a chart’s axis', () => {
+    expect(formatShortMonthYear('2026-11', 'en-IE')).toBe('Nov 2026');
+    expect(formatShortMonthYear('2025-01', 'en-IE')).toBe('Jan 2025');
+  });
+
+  it('gives back text that is not a month', () => {
+    expect(formatShortMonthYear('soon', 'en-IE')).toBe('soon');
   });
 });

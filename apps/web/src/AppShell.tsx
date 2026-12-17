@@ -44,6 +44,9 @@ export function AppShell({ user, addRecordTo, onSignOut, signingOut, signOutErro
             <NavLink to="/budgets" className="tab">
               Budgets
             </NavLink>
+            <NavLink to="/analytics" className="tab">
+              Analytics
+            </NavLink>
             <NavLink to="/settings" className="tab">
               Settings
             </NavLink>

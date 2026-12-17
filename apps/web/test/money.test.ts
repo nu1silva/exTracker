@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_AMOUNT_MINOR } from '@extracker/shared';
-import { formatMoney, formatPlainAmount, formatTotals, parseAmount } from '../src/money.ts';
+import { formatMoney, formatPlainAmount, formatTotals, formatWholeMoney, parseAmount } from '../src/money.ts';
 
 function minor(text: string, currency = 'EUR', locale = 'en-IE') {
   const result = parseAmount(text, currency, locale);
@@ -187,5 +187,27 @@ describe('formatTotals', () => {
 
   it('is empty without totals', () => {
     expect(formatTotals([], 'en-IE')).toBe('');
+  });
+});
+
+describe('formatWholeMoney', () => {
+  it('has no decimals, for the labels of an axis', () => {
+    expect(formatWholeMoney(200000, 'EUR', 'en-IE')).toBe('€2,000');
+    expect(formatWholeMoney(0, 'EUR', 'en-IE')).toBe('€0');
+    expect(formatWholeMoney(500, 'EUR', 'en-IE')).toBe('€5');
+  });
+
+  it('writes a true minus sign for an amount below zero', () => {
+    expect(formatWholeMoney(-50000, 'EUR', 'en-IE')).toBe('−€500');
+  });
+
+  it('reads the decimals of the currency from the table, and keeps the largest amount exact', () => {
+    expect(formatWholeMoney(2000, 'JPY', 'en-IE')).toBe('JP¥2,000');
+    expect(formatWholeMoney(2000, 'KWD', 'en-IE')).toBe('KWD\u00a02');
+    expect(formatWholeMoney(9_999_999_999_900, 'EUR', 'en-IE')).toBe('€99,999,999,999');
+  });
+
+  it('uses the locale’s grouping', () => {
+    expect(formatWholeMoney(123456700, 'EUR', 'de-DE')).toBe('1.234.567\u00a0€');
   });
 });

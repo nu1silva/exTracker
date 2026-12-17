@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
-import { categoryTotalsResponseSchema, type CategoryTotalsResponse } from '@extracker/shared';
+import { balancesResponseSchema, categoryTotalsResponseSchema, type BalancesResponse, type CategoryTotalsResponse } from '@extracker/shared';
+import { accountsQueryKey } from './accounts.ts';
 import { UnauthorizedError, fetchJson } from './api.ts';
 import { recordsQueryKey } from './records.ts';
 
@@ -29,6 +30,25 @@ export function categoryTotalsQuery(range: { from: string; to: string }) {
   return queryOptions({
     queryKey: [...recordsQueryKey, 'category-totals', range.from, range.to],
     queryFn: ({ signal }) => fetchCategoryTotals(range, signal),
+    retry: retryOnce,
+  });
+}
+
+/** What each account held at the end of each of these dates, as `2026-10-31`. At most 13, which the API refuses past. */
+export function fetchBalances(dates: string[], signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<BalancesResponse> {
+  const query = new URLSearchParams({ at: dates.join(',') });
+  return fetchJson(`/api/balances?${query}`, balancesResponseSchema, signal, fetchImpl);
+}
+
+/**
+ * Balances at the end of some dates. Its key is under `['accounts']`: a record and an account both
+ * move a balance, and both already invalidate that key (`refreshAfterRecordChange`, the account
+ * form), so it reloads with no more code.
+ */
+export function balancesQuery(dates: string[]) {
+  return queryOptions({
+    queryKey: [...accountsQueryKey, 'balances', ...dates],
+    queryFn: ({ signal }) => fetchBalances(dates, signal),
     retry: retryOnce,
   });
 }

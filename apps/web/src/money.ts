@@ -107,6 +107,17 @@ export function formatMoney(minor: number, currency: string, locale: string): st
 }
 
 /**
+ * "€6,000": a whole amount with no decimals, for the labels on a chart's axis (D12 of phase 1.8). The
+ * axis only has whole major units, so nothing is rounded away; a fraction would be.
+ */
+export function formatWholeMoney(minor: number, currency: string, locale: string): string {
+  const units = currencyMinorUnits(currency);
+  const format = new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  const amount = format.format(decimalString(Math.abs(minor), units) as `${number}`);
+  return `${minor < 0 ? MINUS : ''}${amount}`;
+}
+
+/**
  * An amount as someone would type it into the field: no grouping and no symbol, with the
  * locale's decimal mark. parseAmount reads it back to the same minor units.
  */
