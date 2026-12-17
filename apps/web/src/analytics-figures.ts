@@ -248,6 +248,11 @@ function dayRangeLabel(month: string, lastDay: number, locale: string): string {
   return lastDay === 1 ? last : `1 to ${last}`;
 }
 
+/** "1 to 17 Dec" for today, the 17th: the days of this month so far, as the dashboard's card says them. */
+export function monthToDateLabel(today: string, locale: string): string {
+  return dayRangeLabel(monthOf(today), Number(today.slice(8, 10)), locale);
+}
+
 /**
  * The month that `month` is compared with (D8): the month before. For the month that is not over, up
  * to the same day, so the first 17 days are compared with the first 17 days, and not with a whole

@@ -159,6 +159,21 @@
 }
 
 /* Dashboard cards */
+/* The top row: Where it went is the wider card, as in the designs. */
+.ex .dashboard-top { display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch; }
+.ex .dashboard-top > .where-card { flex: 3 1 560px; }
+.ex .dashboard-top > .budgets-card { flex: 2 1 420px; }
+.ex .where-card { display: flex; flex-direction: column; gap: 16px; }
+.ex .where-card p { margin: 0; }
+.ex .share-bar { display: block; flex: none; }
+.ex .share-segment { fill: var(--category); stroke: var(--surface); stroke-width: 2; }
+.ex .share-segment.is-dim { opacity: 0.35; }
+.ex .where-rows { display: flex; flex-direction: column; }
+.ex .where-row { min-height: 46px; color: inherit; font: inherit; }
+.ex .where-name { font-weight: 550; }
+.ex .where-amount { font-weight: 650; }
+.ex .where-subs { display: flex; flex-direction: column; margin: 0; padding: 4px 0 8px 22px; list-style: none; }
+.ex .where-elsewhere { margin-top: auto; }
 .ex .dashboard-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 24px; align-items: start; }
 .ex .accounts-card { display: flex; flex-direction: column; gap: 10px; }
 .ex .accounts-card p { margin: 0; }
