@@ -49,6 +49,7 @@ const base: RecordsViewProps = {
   data: { records, accounts, categories },
   month: '2026-11',
   accountId: undefined,
+  categoryId: undefined,
   kind: undefined,
   search: '',
   selectedId: undefined,
@@ -59,6 +60,7 @@ const base: RecordsViewProps = {
   addSearch: '?month=2026-11&record=new',
   onMonth: () => {},
   onAccount: () => {},
+  onCategory: () => {},
   onKind: () => {},
   onSearch: () => {},
   onClear: () => {},
@@ -116,6 +118,61 @@ describe('RecordsView', () => {
     expect(html).toContain('<option value="" selected="">All accounts</option>');
     expect(html).toContain('4 records.');
     expect(html).not.toContain('No records match');
+  });
+
+  it('has a Category select after Account: All categories, then each category with its subcategories, expense then income', () => {
+    const html = view();
+    expect(html.indexOf('>Account<select')).toBeLessThan(html.indexOf('>Category<select'));
+    const select = html.slice(html.indexOf('>Category<select'));
+    const options = [...select.slice(0, select.indexOf('</select>')).matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]);
+    expect(options).toEqual([
+      ['', 'All categories'],
+      [food.id, 'Food'],
+      [groceries.id, 'Food › Groceries'],
+      [shopping.id, 'Shopping'],
+      [salary.id, 'Salary'],
+    ]);
+    expect(select).toContain('<option value="" selected="">All categories</option>');
+  });
+
+  it('shows the category that the address holds, and a category holds its subcategories’ records', () => {
+    const html = view({ categoryId: food.id });
+    expect(html).toContain(`<option value="${food.id}" selected="">Food</option>`);
+    expect(html).toContain('1 record.');
+    expect(list(html)).toContain('Albert Heijn');
+    expect(list(html)).not.toContain('Brinkhof');
+    expect(list(html)).not.toContain('Transfer to Wise USD');
+  });
+
+  it('filters by a subcategory alone, and combines the category with the other filters', () => {
+    expect(view({ categoryId: groceries.id })).toContain('1 record.');
+    expect(view({ categoryId: shopping.id, kind: 'refund' })).toContain('1 record.');
+    expect(view({ categoryId: shopping.id, kind: 'expense' })).toContain('>No records</p>');
+  });
+
+  it('says so, with Clear filters, when the category matches nothing in the month', () => {
+    const html = view({ categoryId: shopping.id, accountId: wise.id });
+    expect(html).toContain('<strong>No records match these filters</strong>');
+    expect(html).toContain('Clear filters');
+  });
+
+  it('ignores a category in the address that is not in the list: it hides nothing', () => {
+    const html = view({ categoryId: id(999) });
+    expect(html).toContain('<option value="" selected="">All categories</option>');
+    expect(html).toContain('4 records.');
+    expect(html).not.toContain('No records match');
+  });
+
+  it('lists archived categories after the active ones, under Archived, with no group when none is', () => {
+    const old = { ...shopping, archived: true };
+    const html = view({ data: { records, accounts, categories: [food, groceries, old, salary] } });
+    const select = html.slice(html.indexOf('>Category<select'));
+    const options = select.slice(0, select.indexOf('</select>'));
+    expect(options).toMatch(new RegExp(`</option><optgroup label="Archived"><option value="${old.id}">Shopping</option></optgroup>$`));
+    expect(options.indexOf('Salary')).toBeLessThan(options.indexOf('<optgroup'));
+    // Nothing is archived in the default data, so there is no group.
+    const plain = view();
+    expect(plain.slice(plain.indexOf('>Category<select'), plain.indexOf('Search'))).not.toContain('<optgroup');
   });
 
   it('groups the records by day, the latest first, each day with its own in and out', () => {

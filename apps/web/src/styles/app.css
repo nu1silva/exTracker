@@ -132,6 +132,7 @@
 .ex .month-nav { display: flex; align-items: center; gap: 4px; }
 .ex .month-label { min-width: 140px; text-align: center; font-weight: 650; }
 .ex .records-account { flex: 0 1 220px; }
+.ex .records-category { flex: 0 1 220px; }
 .ex .records-search { flex: 1 1 220px; }
 .ex .records-layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
 .ex .records-list { flex: 999 1 620px; display: flex; flex-direction: column; gap: 22px; }
