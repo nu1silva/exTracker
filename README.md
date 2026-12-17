@@ -6,12 +6,34 @@ So far you can sign up, sign in and out, and keep a list of your money accounts 
 savings, wallets and cash, each with its own currency and an opening balance) on the Accounts tab
 and the dashboard. Totals are given for each currency. You can record what happens to your money:
 expenses, income, refunds and transfers between your accounts. The Records tab lists one month at a
-time, and an account's balance is its opening balance plus its records. There are no budgets yet.
-The Settings tab changes your name, base currency, number and date format, light or dark theme and
-password, and keeps your categories and their subcategories, which records use. An account or a
-category you no longer use can be archived, keeping its records, and a category with records can be
-deleted by moving them to another one. Screen designs for
-the planned app are in [docs/designs/v1](docs/designs/v1/README.md).
+time, and an account's balance is its opening balance plus its records. The Budgets tab sets a
+monthly limit for one or more of your expense categories and shows, month by month, what is left
+(see below). The Settings tab changes your name, base currency, number and date format, light or
+dark theme and password, and keeps your categories and their subcategories, which records use. An
+account or a category you no longer use can be archived, keeping its records, and a category with
+records can be deleted by moving them to another one. Screen designs for the planned app are in
+[docs/designs/v1](docs/designs/v1/README.md).
+
+## Budgets
+
+A budget has a name, a monthly limit and one or more of your expense categories, each with its
+subcategories. A category is in one budget at most. What a budget has spent in a month is its
+categories' expenses dated in that month, less their refunds. Income and transfers never count.
+
+- **Currency.** A budget is in your base currency when you make it and keeps that currency, even if
+  you change your base currency later. Spending in other currencies is shown beside the budget
+  ("Also $50.00 in USD, not counted.") and is not added to it.
+- **One limit for every month.** The tab shows any month (Previous and Next), against the same limit
+  and the same categories.
+- **Day-to-day or fixed.** A day-to-day budget, such as Food, is measured against today: the line on
+  its bar marks today's share of the month, and the row says whether you are ahead of it or under
+  it. "Left for day-to-day spending" is shared over the days after today. A fixed cost, such as
+  rent, is paid once a month, so it has no line and is left out of that figure.
+- **Archiving and deleting a category.** An archived category stays in its budget and its spending
+  still counts, because its records can still be edited. A budget whose categories are all
+  archived, or that has none left, is set aside: it is listed under "Set aside" and left out of the
+  totals until a category is restored or chosen. Deleting a category (by moving its records to
+  another) takes it out of its budget, and the budget stays.
 
 ## Layout
 
@@ -237,6 +259,23 @@ pnpm dev:web    # http://localhost:5173, proxies /api to the API
 ```
 
 Both read `.env` from the repository root and load `packages/shared` from its TypeScript source.
+
+## Demo data
+
+To try the app with three months of made-up money (five accounts, about 120 records, four budgets),
+add a demo user, `demo@example.com`:
+
+```sh
+pnpm demo:seed          # a new password is made up and shown once
+pnpm demo:seed reset    # delete the demo user, then add them again, with dates up to today
+pnpm demo:seed remove   # delete the demo user and everything they own
+```
+
+It touches no other user, and only runs against a database on this machine. It needs
+`DATABASE_URL` and `APP_URL` like the API does. The Compose database is not published on the host: for
+`docker compose`, add a `docker-compose.override.yml` (it is git-ignored) with
+`services: { db: { ports: ["127.0.0.1:5432:5432"] } }`, run `docker compose up -d db`, and set
+`DATABASE_URL=postgres://<POSTGRES_USER>:<POSTGRES_PASSWORD>@127.0.0.1:5432/<POSTGRES_DB>`.
 
 ## Versions
 

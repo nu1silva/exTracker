@@ -50,6 +50,13 @@
       "when": 1797370159149,
       "tag": "0006_salty_black_tom",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797422387429,
+      "tag": "0007_normal_arachne",
+      "breakpoints": true
     }
   ]
 }

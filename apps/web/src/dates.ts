@@ -51,8 +51,8 @@ export function addDays(isoDate: string, days: number): string {
   return isoDateOf(date);
 }
 
-/** A month as it is written in an address: "2026-11". The Records tab shows one at a time. */
-export const MONTH_PATTERN = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
+/** A month as it is written in an address: "2026-11". The one pattern is in shared, which the API reads queries with. */
+export { MONTH_PATTERN } from '@extracker/shared';
 
 /** "2026-11" for "2026-11-24". */
 export function monthOf(isoDate: string): string {
@@ -106,6 +106,25 @@ export function formatMonthName(month: string, locale: string): string {
   const date = new Date(`${month}-01T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return month;
   return new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(date);
+}
+
+/** "Nov" for "2026-11": a label under a bar of a chart. */
+export function formatShortMonth(month: string, locale: string): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return month;
+  return new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(date);
+}
+
+/** "30 November" for "2026-11-30": the day a sentence counts to. */
+export function formatDayMonth(isoDate: string, locale: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(date);
+}
+
+/** How many days "2026-02" has: 28, or 29 in a leap year. */
+export function daysInMonth(month: string): number {
+  return Number(monthRange(month).to.slice(8, 10));
 }
 
 /** "24 Nov" for "2026-11-24": a row in a short list, where the month is on screen already. */

@@ -9,3 +9,6 @@ coverage/
 !.env.example
 
 .DS_Store
+
+# A local override that publishes the database on this machine, for pnpm demo:seed
+docker-compose.override.yml

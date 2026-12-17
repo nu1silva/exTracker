@@ -12,3 +12,6 @@ export * from './categories-schema.ts';
 
 // What happens to that money: expenses, incomes, refunds and transfers between a user's accounts.
 export * from './records-schema.ts';
+
+// What a person allows themselves to spend each month: budgets and the categories they hold.
+export * from './budgets-schema.ts';

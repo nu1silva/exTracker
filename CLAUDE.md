@@ -7,10 +7,10 @@ can sign up, sign in and out (Better Auth, sessions in Postgres), keep a list of
 their accounts (the Records tab, and Add record in the header), and change their profile, theme and
 password or delete their user in Settings. An account's balance is its opening balance plus its
 records. An account at a zero balance, or a category, can be archived: it leaves the record form and
-keeps its records. A category with records is deleted by moving them to another one. There are no
-budgets yet. [README.md](README.md) covers running the
-stack, every environment variable and the migration steps. This file covers what you need to
-change the code.
+keeps its records. A category with records is deleted by moving them to another one. Budgets (the
+Budgets tab and a dashboard card) give one or more expense categories a monthly limit and show what
+is left each month. [README.md](README.md) covers running the stack, every environment variable and
+the migration steps. This file covers what you need to change the code.
 
 ## Commands
 
@@ -30,6 +30,7 @@ pnpm db:generate                                      # after changing a table i
 pnpm auth:generate                                    # after changing Better Auth's options; then db:generate
 pnpm auth:check                                       # after upgrading Better Auth
 pnpm user:reset-password <email>                      # set a user's password, end their sessions
+pnpm demo:seed [reset|remove]                         # demo user with 3 months of data (README: Demo data)
 docker compose up --build                             # full stack on http://localhost:8080
 ```
 
@@ -161,6 +162,47 @@ docker compose up --build                             # full stack on http://loc
     or another user's target answers `404 CATEGORY_NOT_FOUND`, an archived one
     `409 CATEGORY_ARCHIVED`, and one of the other kind, the category itself or one of its own
     subcategories `400 INVALID_INPUT` on `intoId`.
+- **Budgets** are two tables, `budgets` and `budget_categories` (`budgets-schema.ts`), and every
+  statement on both is in `apps/api/src/budgets.ts`, an exception to one file for each table: the
+  link rows only ever change with their budget, in its transactions. Owner-scoped like the others,
+  so another user's budget is `404`.
+  - **A budget holds top-level expense categories**, each with its subcategories, and a category is in
+    one budget at most (the link table's primary key is `(user_id, category_id)`: `409
+    CATEGORY_IN_BUDGET`). Names are unique per user, ignoring case (`budgets_user_name_key`: `409
+    BUDGET_NAME_TAKEN`). `type` is `day_to_day` or `fixed`, a `CHECK` written out in the table file
+    with a test that keeps it equal to `BUDGET_TYPES`.
+  - **Keys tie a link row to its owner's rows**, as records do: `(user_id, budget_id)` references a
+    unique `(user_id, id)` on `budgets`, and `(user_id, category_kind, category_id)` references
+    `categories_user_kind_id_key`, with `category_kind` always `'expense'` (a `CHECK`), so an income
+    category or another user's category fails in the table. Both keys are `ON DELETE CASCADE`.
+    The table cannot see `parent_id`, so the insert-select in `addCategories` keeps the level: it
+    finds only this user's active top-level expense categories, and fewer rows than ids means one was
+    refused (`404 CATEGORY_NOT_FOUND`, or `409 CATEGORY_ARCHIVED`), found out by `refusal`.
+  - **A budget is written in one transaction** (`createBudget` and `updateBudget`, the second and
+    third `db.transaction`): the budget row and its category rows, so a refused category leaves
+    nothing behind. Inside it use only `tx`, and catch nothing; the `try` is around the transaction.
+  - **The currency is the base currency when the budget is made, and stays** (D3). It is read by a
+    subquery in the insert's `values`, and the request has no `currency` (the schema is strict).
+    Spending in other currencies is not added to the budget; the web app lists it ("not counted").
+  - **Archived categories stay in their budget and still count** (D7), because their records can be
+    edited. A budget whose categories are all archived, or that has none, is set aside by the web app
+    (`budgetMonth`'s `setAside`): the API returns every budget. Deleting a category, also by merging
+    it, takes it out of its budget by the cascade and the budget stays, so `CategoryForm.tsx`
+    invalidates `['budgets']` after both.
+  - **Spending** is `GET /api/spending?from=2026-06&to=2026-11`, `monthlySpending` in `records.ts`:
+    one row per month, record category and currency, expenses less refunds, joined to `accounts` for
+    the currency. Subcategories are rows of their own; the web app adds them to their parent
+    (`spentByCategory` in `budget-figures.ts`, which holds every figure the tab and the dashboard
+    card show, as pure functions). It sums `bigint`, so it needs `.mapWith(Number)`. Its query key is
+    under `['records']`, so every record change reloads it.
+  - **Bars and the six-month chart are SVG** with percentage attributes and classes (`BudgetBar.tsx`,
+    `BudgetHistory.tsx`), because the Content-Security-Policy refuses `style="…"` and the design sets
+    every width with one. The hatch is one `<pattern id="budget-hatch">` (`BudgetHatchDefs`), drawn
+    once per page, so a page that shows bars must render it. The line for today is SVG too
+    (`PaceMarker`). Pace is rounded in integers (`roundDiv`), and money is never a float there.
+  - The forms are drawers at `/budgets/new` and `/budgets/:id/edit` and keep `?month=`
+    (`budget-address.ts`). An id that is not among the budgets, also under `/edit`, is replaced by
+    `/budgets`.
 - **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
   (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
   A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
@@ -247,8 +289,9 @@ docker compose up --build                             # full stack on http://loc
   - Money accounts are the `accounts` table (`accounts-schema.ts`); Better Auth's sign-in methods
     are `auth_accounts`. In code and docs, "account" means a money account: say "user" or
     "sign-in" for the other. (The sign-up screens still say "Create an account".)
-  - Categories are the `categories` table (`categories-schema.ts`), and records the `records` table
-    (`records-schema.ts`).
+  - Categories are the `categories` table (`categories-schema.ts`), records the `records` table
+    (`records-schema.ts`), and budgets the `budgets` and `budget_categories` tables
+    (`budgets-schema.ts`).
   - The account types in the table's `CHECK` are written out, not imported from `ACCOUNT_TYPES`,
     because drizzle-kit does not load `@extracker/shared` from source. A test keeps the two lists
     equal; change both.
@@ -257,10 +300,10 @@ docker compose up --build                             # full stack on http://loc
   Keep fetching out of components (`health.ts` fetches, `HealthStatus.tsx` only renders) so
   both stay testable this way. Pages with hooks export a props-only view for the tests
   (`LoginPage` and `LoginView`, `AccountsPage` and `AccountsView`, `CategorySettings` and
-  `CategorySettingsView`, `RecordsPage` and `RecordsView`), and `AuthGate` has no hooks so
+  `CategorySettingsView`, `RecordsPage` and `RecordsView`, `BudgetsPage` and `BudgetsView`), and `AuthGate` has no hooks so
   tests can call it directly. A container that only combines queries is tested by rendering it with a
-  seeded `QueryClient`, since server rendering fetches nothing (`LatestRecordsCard`, the account
-  page's records); give the client `retryOnMount: false` to show a failed query, or it shows loading. `renderToStaticMarkup` writes `noValidate` and orders attributes its
+  seeded `QueryClient`, since server rendering fetches nothing (`LatestRecordsCard`,
+  `DashboardBudgetsCard`, the account page's records); give the client `retryOnMount: false` to show a failed query, or it shows loading. `renderToStaticMarkup` writes `noValidate` and orders attributes its
   own way, so match patterns, not whole tags.
 - **Signed-in pages go inside the `RequireUser` route** in `apps/web/src/App.tsx`, and read the
   user with `useCurrentUser()`. `RequireUser` asks `GET /api/me`: a 401 sends people to

@@ -34,6 +34,7 @@ import {
 } from './category-form.ts';
 import { COLOR_LABELS, colorClass, suggestedColor } from './category-tree.ts';
 import { categoryOptions, type CategoryOption } from './record-form.ts';
+import { budgetsQueryKey } from './budgets.ts';
 import { recordsQueryKey } from './records.ts';
 
 export interface CategoryFormViewProps {
@@ -442,7 +443,10 @@ export function CategoryFormDrawer({ mode, locale, categories, category, parent:
 
   // Waits for the list to load again, so the page finds the new category when it navigates.
   const refreshCategories = () => queryClient.invalidateQueries({ queryKey: categoriesQueryKey });
-  const remove = useMutation({ mutationFn: (id: string) => deleteCategory(id), onSuccess: refreshCategories });
+  // A category that is deleted or merged leaves its budget by the table's cascade (D7), so the
+  // budgets are out of date as well.
+  const refreshCategoriesAndBudgets = () => Promise.all([refreshCategories(), queryClient.invalidateQueries({ queryKey: budgetsQueryKey })]);
+  const remove = useMutation({ mutationFn: (id: string) => deleteCategory(id), onSuccess: refreshCategoriesAndBudgets });
   // Wrapped: TanStack passes a second argument that createCategory would take for its fetchImpl.
   const create = useMutation({ mutationFn: (input: CreateCategoryInput) => createCategory(input), onSuccess: refreshCategories });
   const update = useMutation({
@@ -454,7 +458,7 @@ export function CategoryFormDrawer({ mode, locale, categories, category, parent:
   // The records now name another category, so their lists are out of date as well.
   const merge = useMutation({
     mutationFn: ({ id, intoId }: { id: string; intoId: string }) => mergeCategory(id, intoId),
-    onSuccess: () => Promise.all([refreshCategories(), queryClient.invalidateQueries({ queryKey: recordsQueryKey })]),
+    onSuccess: () => Promise.all([refreshCategoriesAndBudgets(), queryClient.invalidateQueries({ queryKey: recordsQueryKey })]),
   });
 
   // Where the records may go: active, of the same kind, and outside the category being deleted.

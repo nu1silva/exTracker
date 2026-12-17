@@ -1,4 +1,4 @@
-import { categoriesForMerge, deleteCategory } from './categories.ts';
+import { categoriesById, deleteCategory } from './categories.ts';
 import type { DrizzleDb } from './db/client.ts';
 import { constraintOf } from './db-error.ts';
 import { httpError } from './http-error.ts';
@@ -23,7 +23,7 @@ function categoryNotFound() {
 export async function mergeCategory(db: DrizzleDb, userId: string, id: string, intoId: string): Promise<boolean> {
   try {
     return await db.transaction(async (tx) => {
-      const found = await categoriesForMerge(tx, userId, [id, intoId]);
+      const found = await categoriesById(tx, userId, [id, intoId]);
       const source = found.find((category) => category.id === id);
       if (!source) return false;
       const target = found.find((category) => category.id === intoId);
