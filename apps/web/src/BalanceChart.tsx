@@ -87,8 +87,10 @@ export function BalanceChart({
           {labelled.map((at) => {
             const month = at === 0 ? shiftMonth(period.months[0] ?? monthOf(today), -1) : (period.months[at - 1] ?? '');
             const edge = at === 0 ? 'start' : at === values.length - 1 ? 'end' : 'middle';
+            // On a phone only the first, the last and the middle label fit.
+            const extra = edge === 'middle' && labelled.length > 3 && at !== labelled[Math.floor(labelled.length / 2)];
             return (
-              <text className="month-label-text" x={`${round((at / Math.max(values.length - 1, 1)) * 100)}%`} y="16" textAnchor={edge} key={at}>
+              <text className={extra ? 'month-label-text month-label-extra' : 'month-label-text'} x={`${round((at / Math.max(values.length - 1, 1)) * 100)}%`} y="16" textAnchor={edge} key={at}>
                 {edge === 'middle' ? formatShortMonth(month, locale) : formatShortMonthYear(month, locale)}
               </text>
             );

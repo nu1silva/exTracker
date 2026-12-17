@@ -335,7 +335,7 @@
 /* Analytics. Every chart is SVG with percentage attributes and classes: the Content-Security-Policy refuses style="…". */
 .ex .right { text-align: right; }
 .ex .analytics-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
-.ex .analytics-filter { flex: 0 1 200px; }
+.ex .analytics-filter { width: 200px; }
 .ex .analytics-card { display: flex; flex-direction: column; gap: 20px; }
 .ex .analytics-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
 .ex .flow-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
@@ -345,7 +345,8 @@
 .ex .flow-figures { display: flex; flex-wrap: wrap; gap: 12px 40px; }
 .ex .flow-figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ex .flow-figure-value { font-size: 24px; }
-.ex .flow-scroll { overflow-x: auto; }
+/* overflow-x makes overflow-y clip too, so the top label of the axis, which is centered on its line, gets room. */
+.ex .flow-scroll { overflow-x: auto; padding-top: 10px; margin-top: -10px; }
 .ex .flow-chart { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0 8px; min-width: 480px; }
 .ex .flow-axis { display: block; overflow: visible; }
 .ex .flow-plot { position: relative; }
@@ -401,7 +402,9 @@
   .ex .summary-figure { font-size: 40px; }
   .ex .budget-list, .ex .budget-details { padding: 18px; }
   .ex .analytics-pair { grid-template-columns: minmax(0, 1fr); }
-  .ex .analytics-filter { flex: 1 1 140px; }
+  .ex .analytics-filters { flex: 1 1 100%; flex-direction: column; align-items: stretch; }
+  .ex .analytics-filter { width: auto; }
+  .ex .month-label-extra { display: none; }
   .ex .flow-chart, .ex .balance-chart { grid-template-columns: 56px minmax(0, 1fr); }
   .ex .spending-subs { padding-left: 0; }
 }

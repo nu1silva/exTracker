@@ -352,7 +352,9 @@ describe('BalanceChart', () => {
     const html = render(<BalanceChart {...props} />);
     expect(html).toContain('€0');
     expect(html).toContain('€4,000');
-    expect(html.match(/class="month-label-text"/g)).toHaveLength(5);
+    expect(html.match(/class="month-label-text/g)).toHaveLength(5);
+    // On a phone only the first, the middle and the last are shown, so the others are marked.
+    expect(html.match(/month-label-extra/g)).toHaveLength(2);
   });
 
   it('moves the dot to the month selected', () => {

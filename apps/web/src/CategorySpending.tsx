@@ -75,7 +75,7 @@ export function CategorySpending({
                 >
                   <span className="spending-name">
                     <span className="clip spending-title">{nameOf(category)}</span>
-                    <span className="t3 tnum clip">
+                    <span className="t3 tnum">
                       {category.previousMinor === 0 ? `Nothing in ${comparison.label}` : `${money(category.previousMinor)} in ${comparison.label}`}
                     </span>
                   </span>
