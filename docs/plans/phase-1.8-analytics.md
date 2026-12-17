@@ -1,8 +1,9 @@
 # Phase 1.8: Analytics
 
-- **Status:** Draft, not built. Questions 1 to 5 were settled by the project owner on 2026-12-17
-  (4 and 5 came from the review). Reviewed with `/review-plan` once on 2026-12-17 and revised: no
-  blockers; the nine findings were applied
+- **Status:** Built on `feature/analytics` (steps 1 to 6), and checked end to end on 2026-12-17
+  (below). Questions 1 to 5 were settled by the project owner on 2026-12-17 (4 and 5 came from the
+  review). Reviewed with `/review-plan` once on 2026-12-17 and revised: no blockers; the nine
+  findings were applied
 - **Date:** 2026-12-17
 - **Branch:** `feature/analytics`
 
@@ -363,6 +364,81 @@ and as the demo user (`pnpm demo:seed`).
 15. `docker compose logs api` has no names, descriptions or amounts. The URLs carry dates only.
 
 In development, repeat 3, 5 and 6 on port 5173, where `StrictMode` runs effects twice.
+
+### Result of the check
+
+Run on 2026-12-17, after steps 1 to 6, in a Compose project of its own (`-p extracker-e2e18`, an env
+file outside the repository, port 18080, sign-up open, the database also published on
+`127.0.0.1:55419` by a second Compose file outside the repository), so the `extracker` volume and
+`.env` were not used. It was built with `docker compose up --build`. Two users were then made
+through the API: the first with four accounts (ING Checking and Savings in EUR, Savings opened on
+15 June with €5,000.00; Wise USD; an archived EUR card), the 24 suggested categories, one budget
+(Eating, €600.00 over Food) and 102 records from December 2025 to 18 December 2026; the second with
+one account and one expense of €777.77. The browser was Chromium driven by Playwright, by scripts
+that are not in the repository. Every expected figure was summed by hand in the script from the
+records it had created, with no code from the app, and compared with what the API and the screen
+showed.
+
+| Item | Result |
+| --- | --- |
+| 1 | `migrate` exited 0 ("Migrations applied") and this branch adds no migration file (`git diff main -- apps/api/drizzle` is empty). I did not count the rows of the migrations table before and after |
+| 2 | Passed, by hand sums. Food in EUR: October €473.00 (€127.00 left of €600.00), November €483.00 with "Also US$50.00 in USD, not counted.", December €592.00 with the record dated ahead (€8.00 left, also on the dashboard card). I did not run `main` to compare with what the tab showed before step 1 |
+| 3 | Passed. It opens on "January 2026 to 17 Dec 2026, in EUR". For the 11 past months, Income and Expenses in the table equal the EUR part of the Records tab's "In …, out …" and the hand sums. December, to the 17th, shows €1,435.99 of expenses where the Records tab says €1,534.99, which is the €99.00 record dated 18 December |
+| 4 | Passed. "All accounts in USD" changed the subtitle to "…, in USD", put `currency=USD` in the address and showed US$80.00 of expenses (US$50.00 and US$30.00). Choosing Savings gave "…, Savings, in EUR" with `account=<id>` and no `currency`, and zero income and expenses. One of the three EUR accounts was then chosen back |
+| 5 | Passed. Clicking March's column moved the figures to "March 2026", its kept amount to income less expenses, the balance to the hand sum with "End of March 2026", and the comparison to February. Choosing May by its row in Table did the same, marked the row and set `month=2026-05` |
+| 6 | Passed. For December, the four categories (Housing, Food, Transport, Leisure) equal the hand sums, and each previous amount is the hand sum of 1 to 17 November under "1 to 17 Nov". For October the comparison is the whole of September. Food opened into Groceries, Restaurants and "Not in a subcategory", which add up to €493.00. "See these records" went to `/records?month=2026-12&category=<Food>`, whose EUR "out" is €592.00, which is €493.00 and the €99.00 dated ahead |
+| 7 | Passed. The balance at the end of January, May, June, July and November, and today, equals the hand sum of the three EUR accounts. June rises by more than €4,000, which is Savings opening. The dot sits on the selected month |
+| 8 | Passed. With the record dated 18 December, today's point (€28,042.13) and "Where it went" (Food €493.00) left it out, the Accounts tab's ING balance counted it and the Budgets card said "€8.00 left". After changing its date to today, Analytics' December expenses rose by €99.00, the balance point fell to €27,943.13 and Food was €592.00 on the dashboard |
+| 9 | Passed. December's Income and Expenses equal the hand sums without the €200.00 transfer to Wise USD, and the EUR balance falls by at least that on the 12th |
+| 10 | Passed. This year shows "This year" as its total, This month has three figures and one column ("1 to 17 Dec 2026"), and Back twice went to This year and then to the last 12 months. A custom range, December 2025 to November 2026, has 12 columns, "12 months", and the balance of 30 November |
+| 11 | Passed. The Category filter alone, Food, lists Food, Food › Groceries and Food › Restaurants records, shows Food in its menu and keeps `category` in the address after a reload |
+| 12 | Passed. With This month, the rows of Where it went and of Spending by category have the same names and amounts, and the card says "Also US$80.00 in USD, not counted." |
+| 13 | Passed. With the second user's cookie the API returned one row of totals (€777.77) and one balance, and the screen showed none of ING, Savings, Wise, Housing or €3,000.00. Without a session both routes answered `401`. 14 dates and a range over a year answered `400`, and `/api/spending` `404` |
+| 14 | Passed. No Content-Security-Policy violation, page exception or console error in light and dark, with a category open, the table shown and on the dashboard. At 375, 768, 1280 and 1920 px there is no horizontal scroll on `/` or `/analytics`, and the balance dot's box is square at each. At 375 px the income chart scrolls inside its card |
+| 15 | Passed. 2,044 lines in `docker compose logs api`, 331 of them on `/api/category-totals` or `/api/balances`, and none of the names, email addresses, descriptions or amounts that were typed. The URLs carry dates only |
+
+On the dev server (Vite on port 5173, proxying to the same stack) all the checks above passed
+again, with `StrictMode`. Vite sends no Content-Security-Policy header, so that run says nothing
+about the policy.
+
+The screenshots showed five defects that the checks above could not, all in layout, and
+`71391f0` fixes them: the Period and Accounts menus stacked in a column on desktop; the card that
+scrolls the income chart clipped the top label of its axis; at 375 px the balance chart's month
+labels overlapped, the Accounts menu was cut off, and the month before's amount under a category
+name was clipped. The first run of the script had seven failures that were its own: two read the
+figures before the address had changed, and five used a record that the earlier run's item 8 had
+moved to today. It now waits, and puts the record back first.
+
+### Deviations from the plan
+
+- `isoMonthInputSchema` was removed from shared's `dates.ts`, since no query takes a month any more
+  (`MONTH_PATTERN` stays). `withinAYear` is exported from `records.ts`.
+- `budget-figures.ts` has a `CategorySpent` type for what `spentByCategory` returns.
+- The fetchers' tests are in `fetchers.test.ts` with the others, not in files of their own.
+- `analyticsPeriod(address, today, locale)` has no `earliestMonth`: `customMonthChoices(accounts,
+  today, locale)` gives the months a custom range may use, from the oldest opening date and at most
+  20 years back, and an end of a range in the address that the list does not offer stays choosable.
+- The balances' dates are `d.on_date` in the SQL, not `d.at`.
+- `.catbar`, `.catrow` and `.subrow` are in `styles/components.css` beside `.row`, not in `app.css`,
+  with their 760 px rules unchanged. `.catbar` came with step 4 and the other two with step 5, which
+  is where they are first used.
+- Added, and not in the plan: `formatShortMonthYear` (the ends of the balance chart's labels),
+  `monthToDateLabel` (the dashboard card's "1 to 17 Dec"), a dashed guide at the selected month on
+  the balance chart, and a `.right` class.
+- The bar of shares is SVG with a 2 px stroke in the card's color between the segments, since SVG
+  has no gap between siblings.
+- A phone shows the first, middle and last month under the balance line (`month-label-extra` hides
+  the others), because five labels overlap at 375 px.
+- The subcategories under an opened category do not repeat its name ("Groceries", not "Food ›
+  Groceries"), as the designs draw them, because they are listed under their parent's own row. The
+  Records tab's Category filter does name the parent.
+
+**Not verified:** any browser other than Chromium, a real phone (375 px was an emulated viewport),
+a screen reader, contrast measured in both themes, and the person's own `.env` and data. The page
+was not driven with the keyboard by hand: the column, row and category buttons are `<button>`s with
+`aria-pressed` or `aria-expanded`, and that is what the unit tests read. The balance dot's
+roundness was measured by its box, not by eye at each width. The web build still warns about the
+size of its `index` chunk, which was not compared with the build before this phase.
 
 ## Risks
 
