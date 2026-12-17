@@ -18,8 +18,6 @@ import {
   createBudget,
   deleteBudget,
   fetchBudgets,
-  fetchSpending,
-  spendingQuery,
   updateBudget,
 } from '../src/budgets.ts';
 
@@ -57,19 +55,6 @@ describe('the budget fetchers', () => {
     await expect(fetchBudgets(undefined, respond(401, { code: 'UNAUTHORIZED', message: 'x' }))).rejects.toBeInstanceOf(UnauthorizedError);
   });
 
-  it('ask for the months in the query string and parse the rows', async () => {
-    const rows = { spending: [{ month: '2026-11', categoryId: id(11), currency: 'EUR', amountMinor: 42860 }] };
-    const { calls, fetchImpl } = recording(200, rows);
-    await expect(fetchSpending({ from: '2026-06', to: '2026-11' }, undefined, fetchImpl)).resolves.toEqual(rows);
-    expect(calls[0]?.url).toBe('/api/spending?from=2026-06&to=2026-11');
-    expect(calls[0]?.init.method).toBeUndefined();
-  });
-
-  it('refuse spending that is not a whole number of minor units', async () => {
-    const body = { spending: [{ month: '2026-11', categoryId: id(11), currency: 'EUR', amountMinor: 1.5 }] };
-    await expect(fetchSpending({ from: '2026-06', to: '2026-11' }, undefined, respond(200, body))).rejects.toThrow();
-  });
-
   it('create with a JSON POST and parse the budget', async () => {
     const { calls, fetchImpl } = recording(201, eating);
     const input = { name: 'Eating', categoryIds: [id(11)], limitMinor: 50000, type: 'day_to_day' as const };
@@ -101,13 +86,12 @@ describe('the budget fetchers', () => {
 });
 
 describe('the budget queries', () => {
-  it('keep the budgets under ["budgets"], and the spending under ["records"], so a record change reloads it (D8)', () => {
+  it('keep the budgets under ["budgets"]', () => {
     expect(budgetsQuery.queryKey).toEqual(['budgets']);
-    expect(spendingQuery({ from: '2026-06', to: '2026-11' }).queryKey).toEqual(['records', 'spending', '2026-06', '2026-11']);
   });
 
   it('never retry a 401, and retry another error once', () => {
-    for (const options of [budgetsQuery, spendingQuery({ from: '2026-06', to: '2026-11' })]) {
+    for (const options of [budgetsQuery]) {
       const retry = options.retry as (failureCount: number, error: Error) => boolean;
       expect(retry(0, new UnauthorizedError())).toBe(false);
       expect(retry(0, new Error('down'))).toBe(true);

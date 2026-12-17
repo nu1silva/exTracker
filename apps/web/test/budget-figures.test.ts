@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Budget, Category, SpendingRow } from '@extracker/shared';
+import type { Budget, Category, CategoryTotal } from '@extracker/shared';
 import {
   HISTORY_MONTHS,
   LIMIT_PERCENT,
@@ -45,13 +45,18 @@ const hobby = budget(4, 'Old things', [old.id], 10000, 'day_to_day');
 const empty = budget(5, 'Nothing yet', [], 5000, 'day_to_day');
 const budgets = [housing, empty, moving, hobby, eating];
 
-const row = (month: string, category: Category, amountMinor: number, currency = 'EUR'): SpendingRow => ({
+// The API's rows come one per account. Most tests need one account a currency.
+const ING = id(200);
+const WISE = id(201);
+const row = (month: string, category: Category, amountMinor: number, currency = 'EUR', accountId = currency === 'EUR' ? ING : WISE): CategoryTotal => ({
   month,
-  categoryId: category.id,
+  accountId,
   currency,
+  categoryKind: category.kind,
+  categoryId: category.id,
   amountMinor,
 });
-const spending: SpendingRow[] = [
+const spending: CategoryTotal[] = [
   row(MONTH, groceries, 30000),
   row(MONTH, food, 12860),
   row(MONTH, food, 5000, 'USD'),
@@ -69,11 +74,12 @@ const lineOf = (name: string) => {
 };
 
 describe('spendingRange', () => {
-  it('asks for the month shown and the five before it', () => {
+  it('asks for the month shown and the five before it, whole, from the first day to the last', () => {
     expect(HISTORY_MONTHS).toBe(6);
-    expect(spendingRange('2026-11')).toEqual({ from: '2026-06', to: '2026-11' });
-    expect(spendingRange('2026-03')).toEqual({ from: '2025-10', to: '2026-03' });
-    expect(spendingRange('2026-12')).toEqual({ from: '2026-07', to: '2026-12' });
+    expect(spendingRange('2026-11')).toEqual({ from: '2026-06-01', to: '2026-11-30' });
+    expect(spendingRange('2026-03')).toEqual({ from: '2025-10-01', to: '2026-03-31' });
+    expect(spendingRange('2026-12')).toEqual({ from: '2026-07-01', to: '2026-12-31' });
+    expect(spendingRange('2024-02')).toEqual({ from: '2023-09-01', to: '2024-02-29' });
   });
 });
 
@@ -86,6 +92,21 @@ describe('spentByCategory', () => {
     expect(sums.some((r) => r.categoryId === groceries.id)).toBe(false);
   });
 
+  it('adds the rows of one category on several accounts in one currency, and keeps currencies apart', () => {
+    const other = id(202);
+    const sums = spentByCategory([row(MONTH, food, 100), row(MONTH, food, 20, 'EUR', other), row(MONTH, groceries, 3, 'EUR', other), row(MONTH, food, 7, 'USD')], categories);
+    expect(sums).toEqual([
+      { month: MONTH, categoryId: food.id, currency: 'EUR', amountMinor: 123 },
+      { month: MONTH, categoryId: food.id, currency: 'USD', amountMinor: 7 },
+    ]);
+  });
+
+  it('leaves income out, which no budget counts', () => {
+    const salary = category(6, 'Salary', null, { kind: 'income' });
+    const sums = spentByCategory([row(MONTH, salary, 500000), row(MONTH, food, 100)], [...categories, salary]);
+    expect(sums).toEqual([{ month: MONTH, categoryId: food.id, currency: 'EUR', amountMinor: 100 }]);
+  });
+
   it('leaves the rows it was given as they were', () => {
     const rows = [row(MONTH, groceries, 100), row(MONTH, food, 200)];
     spentByCategory(rows, categories);
@@ -93,8 +114,8 @@ describe('spentByCategory', () => {
   });
 
   it('keeps a row of a category it does not know', () => {
-    const unknown = { month: MONTH, categoryId: id(99), currency: 'EUR', amountMinor: 7 };
-    expect(spentByCategory([unknown], categories)).toEqual([unknown]);
+    const unknown = row(MONTH, category(99, 'Gone', 'slate'), 7);
+    expect(spentByCategory([unknown], categories)).toEqual([{ month: MONTH, categoryId: id(99), currency: 'EUR', amountMinor: 7 }]);
   });
 });
 
@@ -371,7 +392,7 @@ describe('the texts', () => {
 });
 
 describe('perDayText', () => {
-  const on = (today: string, rows: SpendingRow[] = spending) =>
+  const on = (today: string, rows: CategoryTotal[] = spending) =>
     perDayText(budgetMonth(budgets, categories, rows, MONTH, today, LOCALE), LOCALE);
 
   it('shares what is left of the day-to-day budgets over the days after today, rounded down', () => {

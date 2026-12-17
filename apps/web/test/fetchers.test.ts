@@ -32,6 +32,7 @@ import {
   recordsQuery,
   replaceRecord,
 } from '../src/records.ts';
+import { categoryTotalsQuery, fetchCategoryTotals } from '../src/totals.ts';
 
 const respond = (status: number, body: unknown) => async () =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -550,6 +551,42 @@ describe('the record queries', () => {
     const retry = recordQuery(moneyRecord.id).retry as (failureCount: number, error: Error) => boolean;
     expect(retry(0, new ApiRequestError(404, { code: 'NOT_FOUND', message: 'x' }))).toBe(false);
     expect(retry(0, new ApiRequestError(500, { code: 'INTERNAL_SERVER_ERROR', message: 'x' }))).toBe(true);
+  });
+});
+
+describe('fetchCategoryTotals', () => {
+  const total = {
+    month: '2026-11',
+    accountId: '0b6e9f1c-3f3a-4f43-9d2c-6a1f6b2f9e11',
+    currency: 'EUR',
+    categoryKind: 'expense',
+    categoryId: '0b6e9f1c-3f3a-4f43-9d2c-6a1f6b2f9e12',
+    amountMinor: 42860,
+  };
+  const range = { from: '2026-06-01', to: '2026-11-30' };
+
+  it('asks for the dates in the query string and parses the rows', async () => {
+    const { calls, fetchImpl } = recording(200, { categoryTotals: [total] });
+
+    await expect(fetchCategoryTotals(range, undefined, fetchImpl)).resolves.toEqual({ categoryTotals: [total] });
+
+    expect(calls[0]?.url).toBe('/api/category-totals?from=2026-06-01&to=2026-11-30');
+    expect(calls[0]?.init.method).toBeUndefined();
+  });
+
+  it('throws UnauthorizedError for a 401, and an error for an amount that is not whole or an unknown kind', async () => {
+    await expect(fetchCategoryTotals(range, undefined, respond(401, apiError('UNAUTHORIZED')))).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(fetchCategoryTotals(range, undefined, respond(200, { categoryTotals: [{ ...total, amountMinor: 1.5 }] }))).rejects.toThrow();
+    await expect(fetchCategoryTotals(range, undefined, respond(200, { categoryTotals: [{ ...total, categoryKind: 'refund' }] }))).rejects.toThrow();
+  });
+
+  it('keeps its query under ["records"], so a record change reloads it, and never retries a 401', () => {
+    const options = categoryTotalsQuery(range);
+    expect(options.queryKey).toEqual(['records', 'category-totals', '2026-06-01', '2026-11-30']);
+    const retry = options.retry as (failureCount: number, error: Error) => boolean;
+    expect(retry(0, new UnauthorizedError())).toBe(false);
+    expect(retry(0, new Error('down'))).toBe(true);
+    expect(retry(1, new Error('down'))).toBe(false);
   });
 });
 

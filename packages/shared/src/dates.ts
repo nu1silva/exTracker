@@ -28,9 +28,7 @@ export function latestRecordDate(today: string): string {
 }
 
 /**
- * A month as it is written in an address and in a query: `2026-11`. From `0001-01`, because Postgres
- * has no year 0, as for `isoDateInputSchema`. The Records tab and the Budgets tab show one at a time.
+ * A month as it is written in an address: `2026-11`. From `0001-01`, because Postgres has no year 0,
+ * as for `isoDateInputSchema`. The Records tab and the Budgets tab show one at a time.
  */
 export const MONTH_PATTERN = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
-
-export const isoMonthInputSchema = z.string().regex(MONTH_PATTERN, 'Enter a valid month');

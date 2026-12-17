@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MONTH_PATTERN, isoDateInputSchema, isoMonthInputSchema, latestRecordDate } from '../src/dates.ts';
+import { MONTH_PATTERN, isoDateInputSchema, latestRecordDate } from '../src/dates.ts';
 
 describe('isoDateInputSchema', () => {
   it('accepts real dates from year 1 to year 9999, with leap days', () => {
@@ -52,18 +52,16 @@ describe('latestRecordDate', () => {
   });
 });
 
-describe('isoMonthInputSchema and MONTH_PATTERN', () => {
-  it('accept a month from year 1 to year 9999', () => {
+describe('MONTH_PATTERN', () => {
+  it('accepts a month from year 1 to year 9999', () => {
     for (const month of ['2026-11', '2026-01', '2026-12', '0001-01', '9999-12']) {
-      expect(isoMonthInputSchema.parse(month)).toBe(month);
       expect(MONTH_PATTERN.test(month), month).toBe(true);
     }
   });
 
-  it('refuse the year 0, a month that does not exist, other formats and non-strings', () => {
-    for (const month of ['0000-05', '2026-13', '2026-00', '2026-1', '26-11', '2026-11-01', ' 2026-11', '2026-11\n', '', 'november', 202611, null]) {
-      expect(isoMonthInputSchema.safeParse(month).success, String(month)).toBe(false);
+  it('refuses the year 0, a month that does not exist and other formats', () => {
+    for (const month of ['0000-05', '2026-13', '2026-00', '2026-1', '26-11', '2026-11-01', ' 2026-11', '2026-11\n', '', 'november']) {
+      expect(MONTH_PATTERN.test(month), month).toBe(false);
     }
-    expect(isoMonthInputSchema.safeParse('2026-13').error?.issues[0]?.message).toBe('Enter a valid month');
   });
 });

@@ -3,17 +3,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import type { Budget, Category, SpendingRow } from '@extracker/shared';
+import type { Budget, Category, CategoryTotal } from '@extracker/shared';
 import { BudgetBar, BudgetHatchDefs, BudgetLegend, PaceMarker } from '../src/BudgetBar.tsx';
 import { BudgetFormView, type BudgetFormViewProps } from '../src/BudgetForm.tsx';
 import { BudgetHistoryChart } from '../src/BudgetHistory.tsx';
 import { BudgetsPage, BudgetsView, type BudgetsViewProps } from '../src/BudgetsPage.tsx';
 import { budgetHistory, budgetMonth, paceOf, spendingRange } from '../src/budget-figures.ts';
 import { categoryChoices } from '../src/budget-form.ts';
-import { budgetsQuery, spendingQuery } from '../src/budgets.ts';
+import { budgetsQuery } from '../src/budgets.ts';
 import { categoriesQueryKey } from '../src/categories.ts';
 import { monthOf, todayIsoDate } from '../src/dates.ts';
 import { MonthNav } from '../src/MonthNav.tsx';
+import { categoryTotalsQuery } from '../src/totals.ts';
 
 const LOCALE = 'en-IE';
 const TODAY = '2026-11-25';
@@ -48,8 +49,17 @@ const hobby = budget(4, 'Old things', [old.id], 10000, 'day_to_day');
 const empty = budget(5, 'Nothing yet', [], 5000, 'day_to_day');
 const budgets = [eating, moving, housing, hobby, empty];
 
-const row = (month: string, c: Category, amountMinor: number, currency = 'EUR'): SpendingRow => ({ month, categoryId: c.id, currency, amountMinor });
-const spending: SpendingRow[] = [
+// One account a currency, as the API sends them.
+const accountOf = (currency: string) => (currency === 'EUR' ? id(200) : id(201));
+const row = (month: string, c: Category, amountMinor: number, currency = 'EUR'): CategoryTotal => ({
+  month,
+  accountId: accountOf(currency),
+  currency,
+  categoryKind: c.kind,
+  categoryId: c.id,
+  amountMinor,
+});
+const spending: CategoryTotal[] = [
   row(MONTH, groceries, 30000),
   row(MONTH, food, 12860),
   row(MONTH, food, 5000, 'USD'),
@@ -599,7 +609,7 @@ describe('BudgetsPage', () => {
   ) => {
     if (seed.budgets) client.setQueryData(budgetsQuery.queryKey, { budgets });
     if (seed.categories) client.setQueryData(categoriesQueryKey, { categories });
-    if (seed.spendingMonth) client.setQueryData(spendingQuery(spendingRange(seed.spendingMonth)).queryKey, { spending });
+    if (seed.spendingMonth) client.setQueryData(categoryTotalsQuery(spendingRange(seed.spendingMonth)).queryKey, { categoryTotals: spending });
     return renderToStaticMarkup(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
@@ -649,11 +659,11 @@ describe('BudgetsPage', () => {
     const keys = {
       budgets: budgetsQuery.queryKey,
       categories: categoriesQueryKey,
-      spending: spendingQuery(range).queryKey,
+      spending: categoryTotalsQuery(range).queryKey,
     };
     client.setQueryData(keys.budgets, { budgets });
     client.setQueryData(keys.categories, { categories });
-    client.setQueryData(keys.spending, { spending });
+    client.setQueryData(keys.spending, { categoryTotals: spending });
     client.removeQueries({ queryKey: keys[failing as keyof typeof keys], exact: true });
     client.getQueryCache().build(client, { queryKey: keys[failing as keyof typeof keys] }).setState({ status: 'error', error: new Error('down'), fetchStatus: 'idle' });
     const html = page({}, '/budgets', client);

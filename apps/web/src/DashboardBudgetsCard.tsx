@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import type { Budget, Category, SpendingRow } from '@extracker/shared';
+import type { Budget, Category, CategoryTotal } from '@extracker/shared';
 import { BudgetBar, BudgetHatchDefs, PaceMarker } from './BudgetBar.tsx';
 import { budgetTarget } from './budget-address.ts';
 import { budgetMonth, leftText, spendingRange } from './budget-figures.ts';
-import { budgetsQuery, spendingQuery } from './budgets.ts';
+import { budgetsQuery } from './budgets.ts';
 import { categoriesQuery } from './categories.ts';
 import { monthOf, todayIsoDate } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
 import { formatMoney } from './money.ts';
+import { categoryTotalsQuery } from './totals.ts';
 
 /**
  * The dashboard's Day-to-day budgets card: this month's day-to-day budgets with the line for today.
@@ -22,7 +23,7 @@ export function DashboardBudgetsCard({ locale }: { locale: string }) {
   const month = monthOf(today);
   const budgets = useQuery(budgetsQuery);
   const categories = useQuery(categoriesQuery);
-  const spending = useQuery(spendingQuery(spendingRange(month)));
+  const spending = useQuery(categoryTotalsQuery(spendingRange(month)));
   const queries = [budgets, categories, spending];
   const ready = budgets.data !== undefined && categories.data !== undefined && spending.data !== undefined;
 
@@ -34,7 +35,7 @@ export function DashboardBudgetsCard({ locale }: { locale: string }) {
       fetching={queries.some((query) => query.isFetching)}
       data={
         budgets.data && categories.data && spending.data
-          ? { budgets: budgets.data.budgets, categories: categories.data.categories, spending: spending.data.spending }
+          ? { budgets: budgets.data.budgets, categories: categories.data.categories, spending: spending.data.categoryTotals }
           : undefined
       }
       onRetry={() => {
@@ -51,7 +52,7 @@ export interface DashboardBudgetsCardViewProps {
   status: 'loading' | 'error' | 'ready';
   /** A request is running, so Retry waits. */
   fetching: boolean;
-  data: { budgets: Budget[]; categories: Category[]; spending: SpendingRow[] } | undefined;
+  data: { budgets: Budget[]; categories: Category[]; spending: CategoryTotal[] } | undefined;
   onRetry: () => void;
 }
 

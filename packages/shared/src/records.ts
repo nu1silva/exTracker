@@ -69,9 +69,13 @@ export const MAX_RECORDS_SPAN_DAYS = 366;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Both dates are valid by the time a refinement runs, and Date.parse reads an ISO date as UTC.
-function daysBetween(from: string, to: string) {
-  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+/**
+ * Whether two valid dates are at most `MAX_RECORDS_SPAN_DAYS` apart. For the refinements of the
+ * queries that take a period: they run once both dates are valid, and Date.parse reads an ISO date
+ * as UTC.
+ */
+export function withinAYear(from: string, to: string): boolean {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) <= MAX_RECORDS_SPAN_DAYS;
 }
 
 /**
@@ -81,7 +85,7 @@ function daysBetween(from: string, to: string) {
 export const recordsQuerySchema = z
   .object({ from: isoDateInputSchema, to: isoDateInputSchema })
   .refine(({ from, to }) => to >= from, { path: ['to'], message: 'The end date is before the start date' })
-  .refine(({ from, to }) => daysBetween(from, to) <= MAX_RECORDS_SPAN_DAYS, {
+  .refine(({ from, to }) => withinAYear(from, to), {
     path: ['to'],
     message: 'Ask for at most a year at a time',
   });

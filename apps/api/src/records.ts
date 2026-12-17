@@ -1,12 +1,13 @@
-import { and, desc, eq, gte, inArray, lt, lte, not, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lte, not, or, sql, type SQL } from 'drizzle-orm';
 import {
   latestRecordDate,
+  type CategoryKind,
+  type CategoryTotal,
+  type CategoryTotalsQuery,
   type MoneyRecord,
   type RecordInput,
   type RecordKind,
   type RecordsQuery,
-  type SpendingQuery,
-  type SpendingRow,
 } from '@extracker/shared';
 import { accountsForRecord, type RecordAccount } from './accounts.ts';
 import type { DrizzleDb } from './db/client.ts';
@@ -281,40 +282,49 @@ export async function moveCategoryRecords(db: DrizzleDb, userId: string, fromId:
 // GROUP BY: a parameter there would be two different ones, and Postgres could not match them.
 const recordMonth = sql<string>`to_char(${records.date}, 'YYYY-MM')`;
 
-// An expense adds and a refund subtracts. sum() over bigint is numeric, which both drivers return as
-// text, so mapWith(Number) is what makes it a number.
-const spentMinor = sql<number>`sum(case when ${records.kind} = 'expense' then ${records.amountMinor} else -${records.amountMinor} end)`.mapWith(
+// An expense and an income add, and a refund subtracts from the expense category it is in. sum()
+// over bigint is numeric, which both drivers return as text, so mapWith(Number) is what makes it a
+// number.
+const totalMinor = sql<number>`sum(case when ${records.kind} = 'refund' then -${records.amountMinor} else ${records.amountMinor} end)`.mapWith(
   Number,
 );
 
 /**
- * What each category spent in each month of the range, in each currency (D8): expenses less refunds,
- * both months included. `category_kind = 'expense'` is what keeps those two and leaves out income
- * (kind 'income') and transfers (no category). The currency is the one of the record's account, so
- * it is read from `accounts`, in the same statement. Records on archived accounts and in archived
- * categories count: they are past spending. A month with none has no row.
+ * What each category took or brought in, in each month of the period, on each account (D5 of phase
+ * 1.8): an expense category's expenses less its refunds, and an income category's income. Both dates
+ * are included. `category_kind is not null` leaves out transfers, which have no category, and
+ * nothing else; it is `expense` for an expense and a refund and `income` for an income, so it is the
+ * row's kind. The currency is the one of the record's account, read from `accounts` in the same
+ * statement. Records on archived accounts and in archived categories count: they are past spending.
+ * A month, account and category with none has no row.
  *
  * Sorted here, not with ORDER BY, as the lists are: text sorts differently on Postgres and PGlite.
  */
-export async function monthlySpending(db: DrizzleDb, userId: string, { from, to }: SpendingQuery): Promise<SpendingRow[]> {
+export async function categoryTotals(db: DrizzleDb, userId: string, { from, to }: CategoryTotalsQuery): Promise<CategoryTotal[]> {
   const rows = await db
-    .select({ month: recordMonth, categoryId: records.categoryId, currency: accounts.currency, amountMinor: spentMinor })
+    .select({
+      month: recordMonth,
+      accountId: records.accountId,
+      currency: accounts.currency,
+      categoryKind: records.categoryKind,
+      categoryId: records.categoryId,
+      amountMinor: totalMinor,
+    })
     .from(records)
     .innerJoin(accounts, and(eq(accounts.userId, records.userId), eq(accounts.id, records.accountId)))
-    .where(
-      and(
-        eq(records.userId, userId),
-        eq(records.categoryKind, 'expense'),
-        gte(records.date, sql`to_date(${from}, 'YYYY-MM')`),
-        // The first day of the month after `to`, so the last month is whole.
-        lt(records.date, sql`(to_date(${to}, 'YYYY-MM') + interval '1 month')::date`),
-      ),
-    )
-    .groupBy(recordMonth, records.categoryId, accounts.currency);
-  // The shape check keeps a category on every record of kind expense and refund, so it is never null.
+    .where(and(eq(records.userId, userId), isNotNull(records.categoryKind), gte(records.date, from), lte(records.date, to)))
+    .groupBy(recordMonth, records.accountId, accounts.currency, records.categoryKind, records.categoryId);
+  // The shape check keeps a category on every record that has a category kind, and the kind to the
+  // two of CATEGORY_KINDS, so neither is null here.
   return rows
-    .map((row) => ({ ...row, categoryId: row.categoryId as string }))
-    .sort((a, b) => compare(a.month, b.month) || compare(a.categoryId, b.categoryId) || compare(a.currency, b.currency));
+    .map((row) => ({ ...row, categoryKind: row.categoryKind as CategoryKind, categoryId: row.categoryId as string }))
+    .sort(
+      (a, b) =>
+        compare(a.month, b.month) ||
+        compare(a.categoryId, b.categoryId) ||
+        compare(a.accountId, b.accountId) ||
+        compare(a.currency, b.currency),
+    );
 }
 
 /** By code point, the same on every database. */
