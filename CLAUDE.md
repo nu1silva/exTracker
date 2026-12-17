@@ -30,6 +30,7 @@ pnpm db:generate                                      # after changing a table i
 pnpm auth:generate                                    # after changing Better Auth's options; then db:generate
 pnpm auth:check                                       # after upgrading Better Auth
 pnpm user:reset-password <email>                      # set a user's password, end their sessions
+pnpm demo:seed [reset|remove]                         # demo user with 3 months of data (README: Demo data)
 docker compose up --build                             # full stack on http://localhost:8080
 ```
 

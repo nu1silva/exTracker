@@ -7,6 +7,6 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src", "test", "auth.cli.ts", "drizzle.config.ts", "vitest.config.ts"],
+  "include": ["src", "scripts", "test", "auth.cli.ts", "drizzle.config.ts", "vitest.config.ts"],
   "references": [{ "path": "../../packages/shared" }]
 }

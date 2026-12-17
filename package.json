@@ -17,6 +17,7 @@
     "db:migrate": "pnpm --filter @extracker/api db:migrate",
     "auth:generate": "pnpm --filter @extracker/api auth:generate",
     "auth:check": "pnpm --filter @extracker/api auth:check",
-    "user:reset-password": "pnpm --filter @extracker/api user:reset-password"
+    "user:reset-password": "pnpm --filter @extracker/api user:reset-password",
+    "demo:seed": "pnpm --filter @extracker/api demo:seed"
   }
 }

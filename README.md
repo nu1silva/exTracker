@@ -260,6 +260,23 @@ pnpm dev:web    # http://localhost:5173, proxies /api to the API
 
 Both read `.env` from the repository root and load `packages/shared` from its TypeScript source.
 
+## Demo data
+
+To try the app with three months of made-up money (five accounts, about 120 records, four budgets),
+add a demo user, `demo@example.com`:
+
+```sh
+pnpm demo:seed          # a new password is made up and shown once
+pnpm demo:seed reset    # delete the demo user, then add them again, with dates up to today
+pnpm demo:seed remove   # delete the demo user and everything they own
+```
+
+It touches no other user, and only runs against a database on this machine. It needs
+`DATABASE_URL` and `APP_URL` like the API does. The Compose database is not published on the host: for
+`docker compose`, add a `docker-compose.override.yml` (it is git-ignored) with
+`services: { db: { ports: ["127.0.0.1:5432:5432"] } }`, run `docker compose up -d db`, and set
+`DATABASE_URL=postgres://<POSTGRES_USER>:<POSTGRES_PASSWORD>@127.0.0.1:5432/<POSTGRES_DB>`.
+
 ## Versions
 
 Node.js 26 LTS, PostgreSQL 17, Fastify 5.12, Better Auth 1.7, Drizzle ORM 0.45, Zod 4, React 19,
