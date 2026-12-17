@@ -9,7 +9,9 @@ password or delete their user in Settings. An account's balance is its opening b
 records. An account at a zero balance, or a category, can be archived: it leaves the record form and
 keeps its records. A category with records is deleted by moving them to another one. Budgets (the
 Budgets tab and a dashboard card) give one or more expense categories a monthly limit and show what
-is left each month. [README.md](README.md) covers running the stack, every environment variable and
+is left each month. Analytics (the Analytics tab, and Where it went on the dashboard) shows income
+against expenses, spending by category and the balance over time, in one currency at a time.
+[README.md](README.md) covers running the stack, every environment variable and
 the migration steps. This file covers what you need to change the code.
 
 ## Commands
@@ -134,6 +136,11 @@ docker compose up --build                             # full stack on http://loc
     `sql`, so each sum is its own nested `sql` (`sentSum`, `receivedSum`): inline,
     `"account_id" = "id"` would compare two columns of `records`. `sum()` over `bigint` returns
     `numeric`, which both drivers return as text, so the expression needs `.mapWith(Number)`.
+  - **`balancesAt`** (`GET /api/balances?at=2026-10-31,2026-11-30`) is in `accounts.ts` beside it:
+    `balanceThrough(upTo)` is the same expression with each sum also stopping at a date, and the
+    dates are joined in as one `values` list (`d.on_date`), so one statement answers every date. The
+    Accounts tab's balance has no date, so it still counts records dated ahead. An account has a
+    row only from its opening date, and at most 13 dates are asked (`MAX_BALANCE_DATES`).
   - The `CHECK` lists for kinds and amounts are written out in the table file, with tests that keep
     them equal to `RECORD_KINDS` and `MAX_AMOUNT_MINOR`.
 - **Archiving.** `accounts` and `categories` have `archived_at`, null while active. Responses carry
@@ -189,12 +196,15 @@ docker compose up --build                             # full stack on http://loc
     (`budgetMonth`'s `setAside`): the API returns every budget. Deleting a category, also by merging
     it, takes it out of its budget by the cascade and the budget stays, so `CategoryForm.tsx`
     invalidates `['budgets']` after both.
-  - **Spending** is `GET /api/spending?from=2026-06&to=2026-11`, `monthlySpending` in `records.ts`:
-    one row per month, record category and currency, expenses less refunds, joined to `accounts` for
-    the currency. Subcategories are rows of their own; the web app adds them to their parent
-    (`spentByCategory` in `budget-figures.ts`, which holds every figure the tab and the dashboard
-    card show, as pure functions). It sums `bigint`, so it needs `.mapWith(Number)`. Its query key is
-    under `['records']`, so every record change reloads it.
+  - **Category totals** are `GET /api/category-totals?from=2026-06-01&to=2026-11-30`,
+    `categoryTotals` in `records.ts`: one row per month, account, currency, `categoryKind` and
+    category. An expense category's amount is its expenses less its refunds, an income category's is
+    its income, and transfers are left out. `from` and `to` are dates, at most a year apart
+    (`withinAYear` in shared). Subcategories are rows of their own; the web app adds them to their
+    parent (`spentByCategory` in `budget-figures.ts` for the budgets, `categorySpending` in
+    `analytics-figures.ts` for Analytics), and adds the accounts of one currency. It sums `bigint`,
+    so it needs `.mapWith(Number)`. Its query key is under `['records']`, so every record change
+    reloads it.
   - **Bars and the six-month chart are SVG** with percentage attributes and classes (`BudgetBar.tsx`,
     `BudgetHistory.tsx`), because the Content-Security-Policy refuses `style="…"` and the design sets
     every width with one. The hatch is one `<pattern id="budget-hatch">` (`BudgetHatchDefs`), drawn
@@ -203,6 +213,25 @@ docker compose up --build                             # full stack on http://loc
   - The forms are drawers at `/budgets/new` and `/budgets/:id/edit` and keep `?month=`
     (`budget-address.ts`). An id that is not among the budgets, also under `/edit`, is replaced by
     `/budgets`.
+- **Analytics** is the tab at `/analytics` and the dashboard's Where it went card. Both read
+  `categoryTotalsQuery` (`totals.ts`) and `analytics-figures.ts`, which holds every figure as a pure
+  function; `balancesQuery(dates)` has its key under `['accounts']`, so a record or an account change
+  reloads it.
+  - **One currency at a time** (`scopeOf`): the menu is "All accounts in EUR" for each currency, then
+    the accounts, and the rows the API sends per account are filtered in the web app, so changing it
+    needs no request. Archived accounts count in "All accounts". The dashboard has no menu and shows
+    `defaultCurrency`, and lists what other currencies spent as not counted, as the budgets do.
+  - **A period is at most 12 months and ends today** when it includes this month (`analyticsPeriod`).
+    The address holds the period, the month selected and the account or currency
+    (`analytics-address.ts`); a value that is not valid falls back. Chart or table, and the open
+    category, are page state. The month before is counted to the same day for this month
+    (`comparisonRange`).
+  - **Charts are SVG with percentage attributes and classes**, as the budgets' are. The axes step by
+    1, 2 or 5 × 10ⁿ whole major units, at most five (`axisSteps`). The balance line is one `<path>`
+    in a stretched `viewBox` with `vectorEffect="non-scaling-stroke"`, which has no percentages, so
+    its dot is a `<circle>` in a second SVG over it: in the stretched one it would be an ellipse.
+  - **Records has a Category filter** (`category` in the address, `categoryFilterOptions`): a
+    category matches its subcategories' records. "See these records" links to it.
 - **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
   (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
   A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
@@ -300,7 +329,8 @@ docker compose up --build                             # full stack on http://loc
   Keep fetching out of components (`health.ts` fetches, `HealthStatus.tsx` only renders) so
   both stay testable this way. Pages with hooks export a props-only view for the tests
   (`LoginPage` and `LoginView`, `AccountsPage` and `AccountsView`, `CategorySettings` and
-  `CategorySettingsView`, `RecordsPage` and `RecordsView`, `BudgetsPage` and `BudgetsView`), and `AuthGate` has no hooks so
+  `CategorySettingsView`, `RecordsPage` and `RecordsView`, `BudgetsPage` and `BudgetsView`, `AnalyticsPage` and
+  `AnalyticsView`, `WhereItWentCard` and `WhereItWentCardView`), and `AuthGate` has no hooks so
   tests can call it directly. A container that only combines queries is tested by rendering it with a
   seeded `QueryClient`, since server rendering fetches nothing (`LatestRecordsCard`,
   `DashboardBudgetsCard`, the account page's records); give the client `retryOnMount: false` to show a failed query, or it shows loading. `renderToStaticMarkup` writes `noValidate` and orders attributes its

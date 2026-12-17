@@ -8,7 +8,9 @@ and the dashboard. Totals are given for each currency. You can record what happe
 expenses, income, refunds and transfers between your accounts. The Records tab lists one month at a
 time, and an account's balance is its opening balance plus its records. The Budgets tab sets a
 monthly limit for one or more of your expense categories and shows, month by month, what is left
-(see below). The Settings tab changes your name, base currency, number and date format, light or
+(see below). The Analytics tab shows income against expenses, spending by category and your balance
+over time, in one currency at a time (see below), and the dashboard's Where it went card shows this
+month's spending by category. The Settings tab changes your name, base currency, number and date format, light or
 dark theme and password, and keeps your categories and their subcategories, which records use. An
 account or a category you no longer use can be archived, keeping its records, and a category with
 records can be deleted by moving them to another one. Screen designs for the planned app are in
@@ -34,6 +36,30 @@ categories' expenses dated in that month, less their refunds. Income and transfe
   archived, or that has none left, is set aside: it is listed under "Set aside" and left out of the
   totals until a category is restored or chosen. Deleting a category (by moving its records to
   another) takes it out of its budget, and the budget stays.
+
+## Analytics
+
+The Analytics tab shows where your money went and what you kept. It has three cards, which follow
+the month you select:
+
+- **Income against expenses**, a column for each month, as a chart or a table. Expenses are your
+  expenses less your refunds. Transfers are in neither.
+- **Spending by category** for the selected month, largest first, with each category's subcategories
+  under it. A mark on each bar shows what the month before spent, and the amount is written under
+  the name. For this month, the month before is counted up to the same day, so you compare 17 days
+  with 17 days. **See these records** opens the Records tab on that month and category.
+- **Balance over time**, your balance at the end of each month, and today for this month.
+
+- **One currency at a time.** Amounts in two currencies are never added. The Accounts menu offers
+  "All accounts in EUR" for each currency your accounts use, then each account. Archived accounts
+  are listed apart and still count in "All accounts".
+- **The period** is the last 12 months, this month, this year or a custom range of up to 12 months.
+  A period that includes this month ends today. The period, the month you select and what is shown
+  are in the address, so Back works and a link can be shared; chart or table, and the category you
+  have open, stay in the browser.
+- **The dashboard's Where it went** card is this month so far, in your base currency if you have an
+  account in it, and otherwise in the first currency your accounts use by code. Spending in other
+  currencies is listed under it ("Also $50.00 in USD, not counted.").
 
 ## Layout
 
@@ -136,9 +162,10 @@ the amount that arrived, and the app shows the rate you got.
   it waits for its day.
 - **An account with records cannot be deleted**: archive it instead (see Archiving below). A
   transfer is a record of both of its accounts.
-- **The Records tab** shows one month, chosen with Previous and Next. The month, the account and
-  the kind of record are in the address, so Back works and links to a filtered list can be shared;
-  the text typed in the search box stays in the browser and is never sent or put in the address.
+- **The Records tab** shows one month, chosen with Previous and Next. The month, the account, the
+  category and the kind of record are in the address, so Back works and links to a filtered list can
+  be shared; the text typed in the search box stays in the browser and is never sent or put in the
+  address. Choosing a category also shows the records of its subcategories.
 
 ### Archiving
 
