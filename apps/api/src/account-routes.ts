@@ -3,13 +3,17 @@ import { z } from 'zod';
 import {
   accountSchema,
   accountsResponseSchema,
+  balancesQuerySchema,
+  balancesResponseSchema,
   createAccountInputSchema,
   updateAccountInputSchema,
   type Account,
   type AccountsResponse,
+  type BalancesResponse,
 } from '@extracker/shared';
 import {
   archiveAccount,
+  balancesAt,
   createAccount,
   deleteAccount,
   listAccounts,
@@ -28,6 +32,7 @@ export interface AccountRoutesOptions {
 
 const accountJsonSchema = toResponseSchema(accountSchema);
 const accountsJsonSchema = toResponseSchema(accountsResponseSchema);
+const balancesJsonSchema = toResponseSchema(balancesResponseSchema);
 
 const notFound = () => httpError(404, 'NOT_FOUND', 'Account not found');
 
@@ -52,6 +57,17 @@ export async function accountRoutes(app: FastifyInstance, { db }: AccountRoutesO
       const user = signedInUser(request);
       const list = await listAccounts(db, user.id);
       return { accounts: list, totals: totalsByCurrency(list, user.baseCurrency) };
+    },
+  );
+
+  // What Analytics draws its balance line from (phase 1.8's D6). It sums records, but each account's
+  // sums are in accounts.ts with the balance they share an expression with.
+  app.get(
+    '/api/balances',
+    { preHandler, schema: { response: { 200: balancesJsonSchema, 400: errorJsonSchema, 401: errorJsonSchema } } },
+    async (request): Promise<BalancesResponse> => {
+      const { at } = parseBody(balancesQuerySchema, request.query);
+      return { balances: await balancesAt(db, signedInUser(request).id, at) };
     },
   );
 

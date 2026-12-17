@@ -1,5 +1,6 @@
 export * from './accounts.ts';
 export * from './auth.ts';
+export * from './balances.ts';
 export * from './budgets.ts';
 export * from './categories.ts';
 export * from './category-totals.ts';
