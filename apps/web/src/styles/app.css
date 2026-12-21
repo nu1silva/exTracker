@@ -36,8 +36,6 @@
 .ex .form-notice { margin: 0; padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--ok-text); background: var(--raised); color: var(--text); font-weight: 550; }
 
 /* Dashboard */
-.ex .welcome { display: flex; flex-direction: column; gap: 8px; }
-.ex .welcome p { margin: 0; }
 .ex .status-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 .ex .status-card dt { font-weight: 600; }
 .ex .status-card dd { margin: 0; color: var(--text-2); }
@@ -179,6 +177,46 @@
 .ex .accounts-card p { margin: 0; }
 .ex .accounts-card .account-row { min-height: 56px; }
 .ex .latest-row { grid-template-columns: 10px minmax(0, 1fr) auto; min-height: 56px; }
+/* The overview (phase 1.9): the month, the total, its line by day and four facts, on the hero color.
+   The line is a path in a stretched viewBox; the band, the grid, the labels and the dot are SVG with
+   percentages over and under it, and the day buttons share its columns (a class for the count). */
+.ex .overview { display: flex; flex-direction: column; gap: 28px; padding: 32px; border-radius: 20px; background: var(--hero); color: var(--on-hero); }
+.ex .overview :focus-visible { outline-color: var(--on-hero); }
+.ex .overview .load-error { color: var(--text); }
+.ex .overview-top { display: flex; flex-wrap: wrap; gap: 28px 40px; }
+.ex .overview-main { flex: 1 1 330px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ex .overview-nav { display: flex; align-items: center; gap: 4px; margin-left: -12px; }
+.ex .overview-month { margin: 0; font-size: 17px; font-weight: 650; font-stretch: 106%; }
+.ex .overview-arrow { color: inherit; }
+.ex .overview-arrow:hover { background: var(--hero-band); }
+.ex .overview-arrow:disabled { color: var(--hero-mute); background: transparent; }
+.ex .overview-label { margin-top: 20px; font-weight: 550; }
+.ex .overview-total { font-size: clamp(40px, 12vw, 60px); overflow-wrap: anywhere; }
+.ex .overview-note { margin: 0; color: var(--on-hero-2); font-weight: 500; }
+.ex .overview-add { align-self: flex-start; }
+.ex .overview-side { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.ex .overview-picked { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 22px; min-height: 22px; }
+.ex .overview-scroll { overflow-x: auto; }
+.ex .overview-chart { min-width: 760px; }
+.ex .step-plot { position: relative; height: 156px; }
+.ex .step-under, .ex .step-line-box, .ex .step-over { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
+.ex .step-band { fill: var(--hero-band); }
+.ex .step-grid { stroke: var(--hero-line); stroke-width: 1; }
+.ex .step-axis { fill: var(--on-hero-2); font-size: 12px; }
+.ex .step-line { fill: none; stroke: var(--on-hero); stroke-width: 2.5; stroke-linejoin: round; }
+.ex .step-dot { fill: var(--on-hero); stroke: var(--hero); stroke-width: 2; }
+.ex .day-buttons { display: grid; border-top: 2px solid var(--on-hero); }
+.ex .day-buttons.days-28 { grid-template-columns: repeat(28, minmax(0, 1fr)); }
+.ex .day-buttons.days-29 { grid-template-columns: repeat(29, minmax(0, 1fr)); }
+.ex .day-buttons.days-30 { grid-template-columns: repeat(30, minmax(0, 1fr)); }
+.ex .day-buttons.days-31 { grid-template-columns: repeat(31, minmax(0, 1fr)); }
+.ex .day-button { height: 44px; padding: 0; border: 0; border-radius: 0 0 6px 6px; background: transparent; color: var(--on-hero); font: inherit; font-size: 12.5px; font-weight: 550; }
+.ex .day-button[aria-pressed="true"] { background: var(--on-hero); color: var(--hero); font-weight: 700; }
+.ex .day-button:disabled { color: var(--hero-mute); }
+.ex .overview-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 20px 32px; margin: 0; padding-top: 22px; border-top: 1px solid var(--hero-line); }
+.ex .overview-fact { display: flex; flex-direction: column; gap: 3px; }
+.ex .overview-fact dt { color: var(--on-hero-2); }
+.ex .overview-fact dd { margin: 0; font-size: 24px; overflow-wrap: anywhere; }
 .ex .card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ex .card-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .ex .card-rows { display: flex; flex-direction: column; }
@@ -400,6 +438,7 @@
   .ex .pace { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.2fr); gap: 10px; font-size: 13px; }
   .ex .budget-summary { padding: 20px; }
   .ex .summary-figure { font-size: 40px; }
+  .ex .overview { padding: 20px; }
   .ex .budget-list, .ex .budget-details { padding: 18px; }
   .ex .analytics-pair { grid-template-columns: minmax(0, 1fr); }
   .ex .analytics-filters { flex: 1 1 100%; flex-direction: column; align-items: stretch; }

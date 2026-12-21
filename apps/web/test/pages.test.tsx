@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { AppShell, initials } from '../src/AppShell.tsx';
 import { DashboardView } from '../src/DashboardPage.tsx';
 import { LoginView, type LoginViewProps } from '../src/LoginPage.tsx';
+import { dashboardMonth } from '../src/overview-figures.ts';
 import { SignupView, type SignupViewProps } from '../src/SignupPage.tsx';
 
 const user = {
@@ -169,14 +170,19 @@ describe('AppShell', () => {
 });
 
 describe('DashboardView', () => {
-  it("shows the user's name, and the system status is in Settings now", () => {
-    const html = render(<DashboardView user={user} />);
-    expect(html).toContain('Welcome, Sam de Vries');
+  const shown = dashboardMonth({ month: undefined, day: undefined }, '2026-01', '2026-11-25');
+
+  it('starts with the month’s overview as its heading, with no welcome line, and the system status is in Settings now', () => {
+    const html = render(<DashboardView user={user} shown={shown} onMonth={() => {}} onDay={() => {}} />);
+    expect(html).toContain('<h1 class="overview-month">November 2026</h1>');
+    expect(html).toContain('Loading your overview…');
+    expect(html).not.toContain('Welcome');
     expect(html).not.toContain('System status');
+    expect(html.indexOf('overview-month')).toBeLessThan(html.indexOf('Where it went</h2>'));
   });
 
   it('has an Accounts card that waits for the accounts, with a link to the tab', () => {
-    const html = render(<DashboardView user={user} />);
+    const html = render(<DashboardView user={user} shown={shown} onMonth={() => {}} onDay={() => {}} />);
     expect(html).toContain('<h2 id="accounts-card-title" class="h2">Accounts</h2>');
     expect(html).toContain('href="/accounts"');
     // Server rendering does not run the query, so it is still loading here.
@@ -184,7 +190,7 @@ describe('DashboardView', () => {
   });
 
   it('has a Latest records card next to it that waits for the records, with a link to the tab', () => {
-    const html = render(<DashboardView user={user} />);
+    const html = render(<DashboardView user={user} shown={shown} onMonth={() => {}} onDay={() => {}} />);
     expect(html).toContain('<h2 id="latest-records-title" class="h2">Latest records</h2>');
     expect(html).toContain('href="/records"');
     expect(html).toContain('Loading your records…');
@@ -192,7 +198,7 @@ describe('DashboardView', () => {
   });
 
   it('has the Where it went card first, with a link to the Analytics tab', () => {
-    const html = render(<DashboardView user={user} />);
+    const html = render(<DashboardView user={user} shown={shown} onMonth={() => {}} onDay={() => {}} />);
     expect(html).toContain('<h2 id="where-it-went-title" class="h2">Where it went</h2>');
     expect(html).toMatch(/href="\/analytics"[^>]*>Analytics<\/a>/);
     expect(html).toContain('Loading where your money went…');
@@ -200,7 +206,7 @@ describe('DashboardView', () => {
   });
 
   it('has the Day-to-day budgets card next to it, before Accounts and Latest records, with a link to the tab', () => {
-    const html = render(<DashboardView user={user} />);
+    const html = render(<DashboardView user={user} shown={shown} onMonth={() => {}} onDay={() => {}} />);
     expect(html).toContain('<h2 id="dashboard-budgets-title" class="h2">Day-to-day budgets</h2>');
     expect(html).toContain('href="/budgets"');
     expect(html).toContain('Loading your budgets…');

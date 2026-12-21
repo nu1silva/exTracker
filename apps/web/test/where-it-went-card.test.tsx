@@ -8,6 +8,7 @@ import { accountsQueryKey } from '../src/accounts.ts';
 import { comparisonRange, monthToDateLabel } from '../src/analytics-figures.ts';
 import { categoriesQueryKey } from '../src/categories.ts';
 import { monthOf, monthRange, todayIsoDate } from '../src/dates.ts';
+import { dashboardMonth } from '../src/overview-figures.ts';
 import { categoryTotalsQuery } from '../src/totals.ts';
 import { WhereItWentCard, WhereItWentCardView, type WhereItWentCardViewProps } from '../src/WhereItWentCard.tsx';
 
@@ -56,6 +57,7 @@ const previousTotals = [row('2026-11', food, 25000), row('2026-11', transport, 1
 const viewProps: WhereItWentCardViewProps = {
   locale: LOCALE,
   baseCurrency: 'EUR',
+  month: '2026-12',
   today: TODAY,
   status: 'ready',
   fetching: false,
@@ -71,6 +73,26 @@ describe('WhereItWentCardView', () => {
     expect(html).toContain('<h2 id="where-it-went-title" class="h2">Where it went</h2>');
     expect(html).toMatch(/href="\/analytics"[^>]*>Analytics<\/a>/);
     expect(html).toContain('1 to 17 Dec, compared with 1 to 17 Nov');
+  });
+
+  it('names a past month whole, and compares it with the whole month before', () => {
+    const html = render(
+      <WhereItWentCardView
+        {...viewProps}
+        month="2026-11"
+        data={{ accounts, categories, totals: [row('2026-11', food, 25000)], previousTotals: [row('2026-10', food, 20000)] }}
+      />,
+    );
+    expect(html).toContain('November, compared with October');
+    expect(html).not.toContain('1 to 17');
+    expect(html).toContain('€250.00');
+    expect(html).toContain('€50.00 more');
+  });
+
+  it('says a past month had no spending, not that none has come yet', () => {
+    const html = render(<WhereItWentCardView {...viewProps} month="2026-11" data={{ accounts, categories, totals: [], previousTotals: [] }} />);
+    expect(html).toContain('No spending this month.');
+    expect(html).not.toContain('No spending yet');
   });
 
   it('lists each category, largest first, with its share, amount and change on the month before', () => {
@@ -184,7 +206,7 @@ describe('WhereItWentCard', () => {
     if (seed.categories) client.setQueryData(categoriesQueryKey, { categories });
     if (seed.totals) client.setQueryData(categoryTotalsQuery({ from: monthRange(month).from, to: today }).queryKey, { categoryTotals: [] });
     if (seed.previous) client.setQueryData(categoryTotalsQuery({ from: comparison.from, to: comparison.to }).queryKey, { categoryTotals: [] });
-    return render(<WhereItWentCard locale={LOCALE} baseCurrency="EUR" />, client);
+    return render(<WhereItWentCard locale={LOCALE} baseCurrency="EUR" shown={dashboardMonth({ month: undefined, day: undefined }, '2020-01', today)} />, client);
   };
   const all = { accounts: true, categories: true, totals: true, previous: true };
 
@@ -192,6 +214,18 @@ describe('WhereItWentCard', () => {
     const html = card(all);
     expect(html).toContain('No spending yet this month.');
     expect(html).not.toContain('Loading where your money went…');
+  });
+
+  it('asks for the whole of a past month, and the whole month before it', () => {
+    const client = new QueryClient();
+    const past = dashboardMonth({ month: '2026-10', day: undefined }, '2020-01', '2026-12-17');
+    client.setQueryData(accountsQueryKey, { accounts, totals: [] });
+    client.setQueryData(categoriesQueryKey, { categories });
+    client.setQueryData(categoryTotalsQuery({ from: '2026-10-01', to: '2026-10-31' }).queryKey, { categoryTotals: [row('2026-10', food, 1000)] });
+    client.setQueryData(categoryTotalsQuery({ from: '2026-09-01', to: '2026-09-30' }).queryKey, { categoryTotals: [] });
+    const html = render(<WhereItWentCard locale={LOCALE} baseCurrency="EUR" shown={past} />, client);
+    expect(html).toContain('October, compared with September');
+    expect(html).toContain('€10.00');
   });
 
   it.each([
