@@ -70,12 +70,16 @@ export const MAX_RECORDS_SPAN_DAYS = 366;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Whether two valid dates are at most `MAX_RECORDS_SPAN_DAYS` apart. For the refinements of the
- * queries that take a period: they run once both dates are valid, and Date.parse reads an ISO date
- * as UTC.
+ * Whether two valid dates are at most `days` apart. For the refinements of the queries that take a
+ * period: they run once both dates are valid, and Date.parse reads an ISO date as UTC.
  */
+export function withinDays(from: string, to: string, days: number): boolean {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) <= days;
+}
+
+/** Whether two valid dates are at most `MAX_RECORDS_SPAN_DAYS` apart. */
 export function withinAYear(from: string, to: string): boolean {
-  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) <= MAX_RECORDS_SPAN_DAYS;
+  return withinDays(from, to, MAX_RECORDS_SPAN_DAYS);
 }
 
 /**

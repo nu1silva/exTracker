@@ -215,14 +215,14 @@ describe('GET /api/balances', () => {
   });
 
   describe('the dates', () => {
-    it('takes thirteen dates', async () => {
+    it('takes 32 dates, the end of a month and each day of the next', async () => {
       const s = await setup();
-      const dates = Array.from({ length: 13 }, (_, index) => `2026-06-${String(index + 1).padStart(2, '0')}`);
+      const dates = ['2026-05-31', ...Array.from({ length: 31 }, (_, index) => `2026-07-${String(index + 1).padStart(2, '0')}`)];
 
       const rows = await balances(s, dates);
 
-      expect(new Set(rows.map((row) => row.date)).size).toBe(13);
-      expect(rows).toHaveLength(13 * 3);
+      expect(new Set(rows.map((row) => row.date)).size).toBe(32);
+      expect(rows).toHaveLength(32 * 3);
     });
 
     it.each([
@@ -235,9 +235,9 @@ describe('GET /api/balances', () => {
       ['a trailing comma', '/api/balances?at=2026-06-30,', 'at.1: Enter a valid date'],
       ['the list twice', '/api/balances?at=2026-06-30&at=2026-07-31', 'at'],
       [
-        'fourteen dates',
-        `/api/balances?at=${Array.from({ length: 14 }, (_, index) => `2026-01-${String(index + 1).padStart(2, '0')}`).join(',')}`,
-        'at: Ask for at most 13 dates at a time',
+        '33 dates',
+        `/api/balances?at=${Array.from({ length: 33 }, (_, index) => `2026-${index < 31 ? '01' : '02'}-${String((index % 31) + 1).padStart(2, '0')}`).join(',')}`,
+        'at: Ask for at most 32 dates at a time',
       ],
     ])('refuses %s with 400', async (_label, url, message) => {
       const s = await setup();
