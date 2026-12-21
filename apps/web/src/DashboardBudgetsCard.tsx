@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { Budget, Category, CategoryTotal } from '@extracker/shared';
@@ -7,20 +6,19 @@ import { budgetTarget } from './budget-address.ts';
 import { budgetMonth, leftText, spendingRange } from './budget-figures.ts';
 import { budgetsQuery } from './budgets.ts';
 import { categoriesQuery } from './categories.ts';
-import { monthOf, todayIsoDate } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
 import { formatMoney } from './money.ts';
+import type { DashboardMonth } from './overview-figures.ts';
 import { categoryTotalsQuery } from './totals.ts';
 
 /**
- * The dashboard's Day-to-day budgets card: this month's day-to-day budgets with the line for today.
- * It reads the same six months as the Budgets tab (D13), so the tab opens from the cache, and the
- * same figures, so the two agree. Fixed costs and set-aside budgets are not on it.
+ * The dashboard's Day-to-day budgets card: the day-to-day budgets of the month shown, with the line
+ * for today in the current month. It reads the same six months as the Budgets tab (D13), so the tab
+ * opens from the cache, and the same figures, so the two agree. Fixed costs and set-aside budgets are
+ * not on it. `shown` has the month, and today, which the page read once (phase 1.9's D1).
  */
-export function DashboardBudgetsCard({ locale }: { locale: string }) {
-  // Read once, so a page left open past midnight does not change its queries under the person's hands.
-  const [today] = useState(() => todayIsoDate());
-  const month = monthOf(today);
+export function DashboardBudgetsCard({ locale, shown }: { locale: string; shown: DashboardMonth }) {
+  const { today, month } = shown;
   const budgets = useQuery(budgetsQuery);
   const categories = useQuery(categoriesQuery);
   const spending = useQuery(categoryTotalsQuery(spendingRange(month)));
@@ -30,6 +28,7 @@ export function DashboardBudgetsCard({ locale }: { locale: string }) {
   return (
     <DashboardBudgetsCardView
       locale={locale}
+      month={month}
       today={today}
       status={ready ? 'ready' : queries.some((query) => query.error) ? 'error' : 'loading'}
       fetching={queries.some((query) => query.isFetching)}
@@ -47,7 +46,9 @@ export function DashboardBudgetsCard({ locale }: { locale: string }) {
 
 export interface DashboardBudgetsCardViewProps {
   locale: string;
-  /** Today, which the line marks and the month is taken from. */
+  /** The month shown, `2026-11`. */
+  month: string;
+  /** Today, which the line marks in the current month. */
   today: string;
   status: 'loading' | 'error' | 'ready';
   /** A request is running, so Retry waits. */
@@ -56,9 +57,9 @@ export interface DashboardBudgetsCardViewProps {
   onRetry: () => void;
 }
 
-export function DashboardBudgetsCardView({ locale, today, status, fetching, data, onRetry }: DashboardBudgetsCardViewProps) {
+export function DashboardBudgetsCardView({ locale, month, today, status, fetching, data, onRetry }: DashboardBudgetsCardViewProps) {
   const ready = status === 'ready' && data ? data : undefined;
-  const shown = ready ? budgetMonth(ready.budgets, ready.categories, ready.spending, monthOf(today), today, locale) : undefined;
+  const shown = ready ? budgetMonth(ready.budgets, ready.categories, ready.spending, month, today, locale) : undefined;
   const lines = shown?.dayToDay ?? [];
 
   return (
@@ -101,9 +102,11 @@ export function DashboardBudgetsCardView({ locale, today, status, fetching, data
               </Link>
             ))}
           </div>
-          <p className="t2 budgets-card-note">
-            The line marks today. A bar that has passed it is being spent faster than the month is passing.
-          </p>
+          {shown.pace && (
+            <p className="t2 budgets-card-note">
+              The line marks today. A bar that has passed it is being spent faster than the month is passing.
+            </p>
+          )}
         </>
       )}
     </section>

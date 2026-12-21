@@ -4,6 +4,8 @@ import {
   type CategoryKind,
   type CategoryTotal,
   type CategoryTotalsQuery,
+  type DailyTotal,
+  type DailyTotalsQuery,
   type MoneyRecord,
   type RecordInput,
   type RecordKind,
@@ -325,6 +327,39 @@ export async function categoryTotals(db: DrizzleDb, userId: string, { from, to }
         compare(a.accountId, b.accountId) ||
         compare(a.currency, b.currency),
     );
+}
+
+// The day's income, and its expenses less its refunds. Both are sums over bigint, so, as above, they
+// need mapWith(Number).
+const incomeDayMinor = sql<number>`sum(case when ${records.kind} = 'income' then ${records.amountMinor} else 0 end)`.mapWith(Number);
+const expenseDayMinor =
+  sql<number>`sum(case when ${records.kind} = 'expense' then ${records.amountMinor} when ${records.kind} = 'refund' then -${records.amountMinor} else 0 end)`.mapWith(
+    Number,
+  );
+
+/**
+ * What came in and what was spent on each day, on each account (D5 of phase 1.9): the income, and the
+ * expenses less the refunds. Both dates are included. Transfers are left out, as in the category
+ * totals; the currency is the one of the record's account, read from `accounts` in the same
+ * statement. Records on archived accounts and in archived categories count. A day and account with
+ * none has no row.
+ *
+ * Sorted here, not with ORDER BY, as the lists are: text sorts differently on Postgres and PGlite.
+ */
+export async function dailyTotals(db: DrizzleDb, userId: string, { from, to }: DailyTotalsQuery): Promise<DailyTotal[]> {
+  const rows = await db
+    .select({
+      date: records.date,
+      accountId: records.accountId,
+      currency: accounts.currency,
+      incomeMinor: incomeDayMinor,
+      expenseMinor: expenseDayMinor,
+    })
+    .from(records)
+    .innerJoin(accounts, and(eq(accounts.userId, records.userId), eq(accounts.id, records.accountId)))
+    .where(and(eq(records.userId, userId), isNotNull(records.categoryKind), gte(records.date, from), lte(records.date, to)))
+    .groupBy(records.date, records.accountId, accounts.currency);
+  return rows.sort((a, b) => compare(a.date, b.date) || compare(a.accountId, b.accountId) || compare(a.currency, b.currency));
 }
 
 /** By code point, the same on every database. */

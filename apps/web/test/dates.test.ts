@@ -10,6 +10,7 @@ import {
   formatMonth,
   formatMonthName,
   formatShortDay,
+  formatWeekdayDay,
   formatShortMonth,
   formatShortMonthYear,
   monthOf,
@@ -218,6 +219,18 @@ describe('formatMonthName and formatShortDay', () => {
   it('give back what they cannot read', () => {
     expect(formatMonthName('soon', 'en-IE')).toBe('soon');
     expect(formatShortDay('soon', 'en-IE')).toBe('soon');
+  });
+});
+
+describe('formatWeekdayDay', () => {
+  it('names the weekday and the day, in UTC so no time zone moves it', () => {
+    expect(formatWeekdayDay('2026-11-25', 'en-IE')).toBe('Wed, 25 Nov');
+    expect(formatWeekdayDay('2026-11-01', 'en-IE')).toBe('Sun, 1 Nov');
+    expect(formatWeekdayDay('2026-11-25', 'de-DE')).toBe('Mi., 25. Nov.');
+  });
+
+  it('gives back what it cannot read', () => {
+    expect(formatWeekdayDay('soon', 'en-IE')).toBe('soon');
   });
 });
 

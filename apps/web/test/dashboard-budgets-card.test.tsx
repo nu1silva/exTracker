@@ -13,6 +13,7 @@ import { spendingRange } from '../src/budget-figures.ts';
 import { budgetsQuery } from '../src/budgets.ts';
 import { categoriesQueryKey } from '../src/categories.ts';
 import { monthOf, todayIsoDate } from '../src/dates.ts';
+import { dashboardMonth } from '../src/overview-figures.ts';
 import { categoryTotalsQuery } from '../src/totals.ts';
 
 const LOCALE = 'en-IE';
@@ -60,6 +61,7 @@ const spending = [row(MONTH, groceries, 30000), row(MONTH, food, 12860), row(MON
 
 const viewProps: DashboardBudgetsCardViewProps = {
   locale: LOCALE,
+  month: MONTH,
   today: TODAY,
   status: 'ready',
   fetching: false,
@@ -156,14 +158,16 @@ describe('DashboardBudgetsCardView', () => {
 describe('DashboardBudgetsCard', () => {
   // Server rendering fetches nothing, so the card shows what the query cache holds. It asks for the
   // six months ending this month, the range the Budgets tab asks for.
-  const thisMonth = monthOf(todayIsoDate());
+  const today = todayIsoDate();
+  const thisMonth = monthOf(today);
+  const shown = dashboardMonth({ month: undefined, day: undefined }, '2020-01', today);
 
   it('shows the budgets when the budgets, the categories and the spending of this month are in the cache', () => {
     const client = new QueryClient();
     client.setQueryData(budgetsQuery.queryKey, { budgets });
     client.setQueryData(categoriesQueryKey, { categories });
     client.setQueryData(categoryTotalsQuery(spendingRange(thisMonth)).queryKey, { categoryTotals: [] });
-    const html = render(<DashboardBudgetsCard locale={LOCALE} />, client);
+    const html = render(<DashboardBudgetsCard locale={LOCALE} shown={shown} />, client);
     expect(html).toContain('Eating');
     expect(html).toContain('€500.00 left');
     expect(html).not.toContain('Loading your budgets…');
@@ -179,7 +183,7 @@ describe('DashboardBudgetsCard', () => {
     if (have.budgets) client.setQueryData(budgetsQuery.queryKey, { budgets });
     if (have.categories) client.setQueryData(categoriesQueryKey, { categories });
     if (have.spending) client.setQueryData(categoryTotalsQuery(spendingRange(thisMonth)).queryKey, { categoryTotals: [] });
-    expect(render(<DashboardBudgetsCard locale={LOCALE} />, client)).toContain('Loading your budgets…');
+    expect(render(<DashboardBudgetsCard locale={LOCALE} shown={shown} />, client)).toContain('Loading your budgets…');
   });
 
   it('does not use the spending of another range', () => {
@@ -187,7 +191,19 @@ describe('DashboardBudgetsCard', () => {
     client.setQueryData(budgetsQuery.queryKey, { budgets });
     client.setQueryData(categoriesQueryKey, { categories });
     client.setQueryData(categoryTotalsQuery(spendingRange('2020-01')).queryKey, { categoryTotals: [] });
-    expect(render(<DashboardBudgetsCard locale={LOCALE} />, client)).toContain('Loading your budgets…');
+    expect(render(<DashboardBudgetsCard locale={LOCALE} shown={shown} />, client)).toContain('Loading your budgets…');
+  });
+
+  it('shows a past month, which has no line for today and no sentence about it', () => {
+    const past = dashboardMonth({ month: '2026-10', day: undefined }, '2020-01', today);
+    const client = new QueryClient();
+    client.setQueryData(budgetsQuery.queryKey, { budgets });
+    client.setQueryData(categoriesQueryKey, { categories });
+    client.setQueryData(categoryTotalsQuery(spendingRange('2026-10')).queryKey, { categoryTotals: [] });
+    const html = render(<DashboardBudgetsCard locale={LOCALE} shown={past} />, client);
+    expect(html).toContain('Eating');
+    expect(html).not.toContain('The line marks today');
+    expect(html).not.toContain('pace-line');
   });
 
   it('shows the error with Retry when a query failed, and no loading line', () => {
@@ -196,7 +212,7 @@ describe('DashboardBudgetsCard', () => {
     client.setQueryData(categoriesQueryKey, { categories });
     client.setQueryData(categoryTotalsQuery(spendingRange(thisMonth)).queryKey, { categoryTotals: [] });
     client.getQueryCache().build(client, { queryKey: budgetsQuery.queryKey }).setState({ status: 'error', error: new Error('down'), fetchStatus: 'idle' });
-    const html = render(<DashboardBudgetsCard locale={LOCALE} />, client);
+    const html = render(<DashboardBudgetsCard locale={LOCALE} shown={shown} />, client);
     expect(html).toContain('Cannot load your budgets');
     expect(html).not.toContain('Loading your budgets…');
   });

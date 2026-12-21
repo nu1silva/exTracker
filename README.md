@@ -9,8 +9,9 @@ expenses, income, refunds and transfers between your accounts. The Records tab l
 time, and an account's balance is its opening balance plus its records. The Budgets tab sets a
 monthly limit for one or more of your expense categories and shows, month by month, what is left
 (see below). The Analytics tab shows income against expenses, spending by category and your balance
-over time, in one currency at a time (see below), and the dashboard's Where it went card shows this
-month's spending by category. The Settings tab changes your name, base currency, number and date format, light or
+over time, in one currency at a time (see below). The dashboard shows a month at a glance: your
+total balance with a line for each day, what came in and went out, and how the month's spending
+compares with the month before (see below). The Settings tab changes your name, base currency, number and date format, light or
 dark theme and password, and keeps your categories and their subcategories, which records use. An
 account or a category you no longer use can be archived, keeping its records, and a category with
 records can be deleted by moving them to another one. Screen designs for the planned app are in
@@ -60,6 +61,28 @@ the month you select:
 - **The dashboard's Where it went** card is this month so far, in your base currency if you have an
   account in it, and otherwise in the first currency your accounts use by code. Spending in other
   currencies is listed under it ("Also $50.00 in USD, not counted.").
+
+## Dashboard
+
+The dashboard opens with an overview of one month, in your base currency if you have an account in
+it, and otherwise in the first currency your accounts use by code. The arrows change the month, back
+to the one your first account was opened in, and move the cards that are about a month with it:
+
+- **The overview** has your total balance and how far it moved since the end of the month before, a
+  line with one step for each day, and a button for each day. Pick a day to see its balance and what
+  came in and went out that day. Below it are **Money in**, **Money out** and **Kept so far** (or
+  **Short so far**). For this month, **Left for day-to-day** is what your day-to-day budgets have
+  left, shared over the days after today.
+- **Where it went**, **Day-to-day budgets** and **Spending against the month before** show the same
+  month. Spending against draws what the month has spent, day by day, against the whole month
+  before, and says how much more or less it is by the day you picked.
+- **This month ends today.** A record dated later is in none of these figures until its day, so the
+  total can differ from the Accounts tab, which counts it at once. A transfer moves your balance
+  between accounts, and is in neither money in nor money out.
+- **Other currencies** are listed under the total ("Also $842.40 in USD, not counted.") and never
+  added: there are no exchange rates.
+- The month and the day are in the address, so Back works and a link can be shared. **Accounts**
+  and **Latest records** are about now and do not change with the month.
 
 ## Layout
 

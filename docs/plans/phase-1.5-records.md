@@ -1,6 +1,6 @@
 # Phase 1.5: Records
 
-- **Status:** Draft, not built. Reviewed with `/review-plan` twice and revised each time. The five questions were settled by the project owner on 2026-12-15. D21 came from the second review, and the project owner has not confirmed it
+- **Status:** Built and merged (PR #20, 2026-12-15). Reviewed with `/review-plan` twice and revised each time. The five questions were settled by the project owner on 2026-12-15. D21 came from the second review, and the project owner has not confirmed it
 - **Date:** 2026-12-15
 - **Branch:** `feature/records`
 

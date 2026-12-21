@@ -1,6 +1,6 @@
 # Phase 1.1: Sign-in and a blank dashboard
 
-- **Status:** Implemented. See "Notes from building it" at the end for where the code differs
+- **Status:** Built and merged (PR #15, 2026-12-04). See "Notes from building it" at the end for where the code differs
 - **Date:** 2026-11-27
 - **Branch:** `feature/login_dashboard`
 

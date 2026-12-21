@@ -1,5 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
-import { balancesResponseSchema, categoryTotalsResponseSchema, type BalancesResponse, type CategoryTotalsResponse } from '@extracker/shared';
+import {
+  balancesResponseSchema,
+  categoryTotalsResponseSchema,
+  dailyTotalsResponseSchema,
+  type BalancesResponse,
+  type CategoryTotalsResponse,
+  type DailyTotalsResponse,
+} from '@extracker/shared';
 import { accountsQueryKey } from './accounts.ts';
 import { UnauthorizedError, fetchJson } from './api.ts';
 import { recordsQueryKey } from './records.ts';
@@ -34,7 +41,29 @@ export function categoryTotalsQuery(range: { from: string; to: string }) {
   });
 }
 
-/** What each account held at the end of each of these dates, as `2026-10-31`. At most 13, which the API refuses past. */
+/** The dates from `from` to `to`, both included. At most 62 days apart, which the API refuses past. */
+export function fetchDailyTotals(
+  range: { from: string; to: string },
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DailyTotalsResponse> {
+  const query = new URLSearchParams({ from: range.from, to: range.to });
+  return fetchJson(`/api/daily-totals?${query}`, dailyTotalsResponseSchema, signal, fetchImpl);
+}
+
+/**
+ * Income and spending by day and account, for the dashboard (phase 1.9). Its key is under
+ * `['records']`, as the category totals' is, so every change to a record reloads it.
+ */
+export function dailyTotalsQuery(range: { from: string; to: string }) {
+  return queryOptions({
+    queryKey: [...recordsQueryKey, 'daily-totals', range.from, range.to],
+    queryFn: ({ signal }) => fetchDailyTotals(range, signal),
+    retry: retryOnce,
+  });
+}
+
+/** What each account held at the end of each of these dates, as `2026-10-31`. At most 32, which the API refuses past. */
 export function fetchBalances(dates: string[], signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<BalancesResponse> {
   const query = new URLSearchParams({ at: dates.join(',') });
   return fetchJson(`/api/balances?${query}`, balancesResponseSchema, signal, fetchImpl);

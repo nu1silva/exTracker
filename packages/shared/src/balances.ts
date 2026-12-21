@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { isoDateInputSchema } from './dates.ts';
 
 /**
- * The most dates one request may ask for: the end of the month before a year's period, the end of
- * each of its twelve months, which is thirteen (D6 of phase 1.8).
+ * The most dates one request may ask for: the end of the month before and each day of a month of 31
+ * days, which is 32, for the dashboard's line by day (D6 of phase 1.9). A year's period needs
+ * thirteen: the end of the month before and the end of each month (D6 of phase 1.8).
  */
-export const MAX_BALANCE_DATES = 13;
+export const MAX_BALANCE_DATES = 32;
 
 /**
  * The query string of `GET /api/balances`: `at=2025-11-30,2025-12-31`, the dates whose end the

@@ -6,27 +6,27 @@ import { accountsQuery } from './accounts.ts';
 import { comparisonRange, defaultCurrency, monthToDateLabel, whereItWent, type WhereCategory } from './analytics-figures.ts';
 import { elsewhereText } from './budget-figures.ts';
 import { categoriesQuery } from './categories.ts';
-import { monthOf, monthRange, todayIsoDate } from './dates.ts';
+import { formatMonthName, monthOf, monthRange } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
 import { formatMoney } from './money.ts';
+import type { DashboardMonth } from './overview-figures.ts';
 import { categoryTotalsQuery } from './totals.ts';
 
 /**
- * The dashboard's Where it went card (D13): this month so far, by category, in the currency the
- * accounts mostly use, against the same days of the month before. It is the Analytics tab's
- * Spending by category for this month, from the same figures. The dashboard has no menu, so
- * what other currencies spent is listed under it, as the budgets do, and not counted.
+ * The dashboard's Where it went card (D13): the month shown so far, by category, in the currency the
+ * accounts mostly use, against the same days of the month before (the whole month before for a past
+ * month, phase 1.9's D1). It is the Analytics tab's Spending by category for that month, from the
+ * same figures. The dashboard has no menu, so what other currencies spent is listed under it, as the
+ * budgets do, and not counted. `shown` has the month, and today, which the page read once.
  */
-export function WhereItWentCard({ locale, baseCurrency }: { locale: string; baseCurrency: string }) {
-  // Read once, so a page left open past midnight does not change its queries under the person's hands.
-  const [today] = useState(() => todayIsoDate());
+export function WhereItWentCard({ locale, baseCurrency, shown }: { locale: string; baseCurrency: string; shown: DashboardMonth }) {
+  const { today, month } = shown;
   const [openId, setOpenId] = useState<string | undefined>(undefined);
-  const month = monthOf(today);
   const comparison = comparisonRange(month, today, locale);
   const accounts = useQuery(accountsQuery);
   const categories = useQuery(categoriesQuery);
-  // The same range as the Analytics tab's "This month", so the tab opens from the cache.
-  const totals = useQuery(categoryTotalsQuery({ from: monthRange(month).from, to: today }));
+  // The same range as the Analytics tab's "This month" for the current month, so the tab opens from the cache.
+  const totals = useQuery(categoryTotalsQuery({ from: monthRange(month).from, to: shown.lastDate }));
   const previous = useQuery(categoryTotalsQuery({ from: comparison.from, to: comparison.to }));
   const queries = [accounts, categories, totals, previous];
   const ready = accounts.data !== undefined && categories.data !== undefined && totals.data !== undefined && previous.data !== undefined;
@@ -35,6 +35,7 @@ export function WhereItWentCard({ locale, baseCurrency }: { locale: string; base
     <WhereItWentCardView
       locale={locale}
       baseCurrency={baseCurrency}
+      month={month}
       today={today}
       status={ready ? 'ready' : queries.some((query) => query.error) ? 'error' : 'loading'}
       fetching={queries.some((query) => query.isFetching)}
@@ -60,7 +61,9 @@ export function WhereItWentCard({ locale, baseCurrency }: { locale: string; base
 export interface WhereItWentCardViewProps {
   locale: string;
   baseCurrency: string;
-  /** Today, which the month and its comparison are taken from. */
+  /** The month shown, `2026-12`. */
+  month: string;
+  /** Today, which a month that is not over is counted to. */
   today: string;
   status: 'loading' | 'error' | 'ready';
   /** A request is running, so Retry waits. */
@@ -86,9 +89,9 @@ function segments(categories: WhereCategory[]): { category: WhereCategory; x: nu
   });
 }
 
-export function WhereItWentCardView({ locale, baseCurrency, today, status, fetching, data, openId, onToggle, onRetry }: WhereItWentCardViewProps) {
+export function WhereItWentCardView({ locale, baseCurrency, month, today, status, fetching, data, openId, onToggle, onRetry }: WhereItWentCardViewProps) {
   const ready = status === 'ready' && data ? data : undefined;
-  const month = monthOf(today);
+  const isCurrent = month === monthOf(today);
   const currency = ready ? defaultCurrency(ready.accounts, baseCurrency) : undefined;
   const shown = ready && currency ? whereItWent(ready.totals, ready.previousTotals, ready.categories, currency, month, locale) : undefined;
   const comparison = comparisonRange(month, today, locale);
@@ -106,7 +109,7 @@ export function WhereItWentCardView({ locale, baseCurrency, today, status, fetch
         </Link>
       </div>
       <p className="t3 tnum">
-        {monthToDateLabel(today, locale)}, compared with {comparison.label}
+        {isCurrent ? monthToDateLabel(today, locale) : formatMonthName(month, locale)}, compared with {comparison.label}
       </p>
       {status === 'loading' && (
         <p role="status" className="t2">
@@ -115,7 +118,7 @@ export function WhereItWentCardView({ locale, baseCurrency, today, status, fetch
       )}
       {status === 'error' && !ready && <LoadError title="Cannot load where your money went" fetching={fetching} onRetry={onRetry} />}
       {ready && !shown && <p className="t2">Add an account to see where your money goes.</p>}
-      {shown && shown.categories.length === 0 && <p className="t2">No spending yet this month.</p>}
+      {shown && shown.categories.length === 0 && <p className="t2">{isCurrent ? 'No spending yet this month.' : 'No spending this month.'}</p>}
       {shown && shown.categories.length > 0 && (
         <>
           {bar.length > 0 && (

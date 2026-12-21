@@ -122,6 +122,13 @@ export function formatShortMonthYear(month: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
 }
 
+/** "Wed 25 Nov" for "2026-11-25": the day the dashboard's line is on. UTC, as formatDate is. */
+export function formatWeekdayDay(isoDate: string, locale: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date);
+}
+
 /** "30 November" for "2026-11-30": the day a sentence counts to. */
 export function formatDayMonth(isoDate: string, locale: string): string {
   const date = new Date(`${isoDate}T00:00:00Z`);

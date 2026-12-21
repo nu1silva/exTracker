@@ -3,17 +3,20 @@ import { z } from 'zod';
 import {
   categoryTotalsQuerySchema,
   categoryTotalsResponseSchema,
+  dailyTotalsQuerySchema,
+  dailyTotalsResponseSchema,
   moneyRecordSchema,
   recordInputSchema,
   recordsQuerySchema,
   recordsResponseSchema,
   type CategoryTotalsResponse,
+  type DailyTotalsResponse,
   type MoneyRecord,
   type RecordsResponse,
 } from '@extracker/shared';
 import type { DrizzleDb } from './db/client.ts';
 import { httpError, parseBody } from './http-error.ts';
-import { categoryTotals, createRecord, deleteRecord, getRecord, listRecords, replaceRecord } from './records.ts';
+import { categoryTotals, createRecord, dailyTotals, deleteRecord, getRecord, listRecords, replaceRecord } from './records.ts';
 import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
 import { signedInUser } from './session.ts';
 
@@ -24,6 +27,7 @@ export interface RecordRoutesOptions {
 const recordJsonSchema = toResponseSchema(moneyRecordSchema);
 const recordsJsonSchema = toResponseSchema(recordsResponseSchema);
 const categoryTotalsJsonSchema = toResponseSchema(categoryTotalsResponseSchema);
+const dailyTotalsJsonSchema = toResponseSchema(dailyTotalsResponseSchema);
 
 const notFound = () => httpError(404, 'NOT_FOUND', 'Record not found');
 
@@ -67,6 +71,17 @@ export async function recordRoutes(app: FastifyInstance, { db }: RecordRoutesOpt
     async (request): Promise<CategoryTotalsResponse> => {
       const query = parseBody(categoryTotalsQuerySchema, request.query);
       return { categoryTotals: await categoryTotals(db, signedInUser(request).id, query) };
+    },
+  );
+
+  // What the dashboard's balance line and its running totals are drawn from (phase 1.9's D5). It
+  // sums records, so it is here.
+  app.get(
+    '/api/daily-totals',
+    { preHandler, schema: { response: { 200: dailyTotalsJsonSchema, 400: errorJsonSchema, 401: errorJsonSchema } } },
+    async (request): Promise<DailyTotalsResponse> => {
+      const query = parseBody(dailyTotalsQuerySchema, request.query);
+      return { dailyTotals: await dailyTotals(db, signedInUser(request).id, query) };
     },
   );
 

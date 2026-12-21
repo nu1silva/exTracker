@@ -5,6 +5,7 @@ export * from './budgets.ts';
 export * from './categories.ts';
 export * from './category-totals.ts';
 export * from './currencies.ts';
+export * from './daily-totals.ts';
 export * from './dates.ts';
 export * from './health.ts';
 export * from './records.ts';

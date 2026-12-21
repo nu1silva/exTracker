@@ -23,16 +23,21 @@ describe('balancesQuerySchema', () => {
     expect(balancesQuerySchema.parse({ at: '2026-10-31,2026-11-30,2026-10-31' })).toEqual({ at: ['2026-10-31', '2026-11-30'] });
   });
 
-  it('takes up to thirteen dates, and counts the dates left after repeats are removed', () => {
-    const dates = Array.from({ length: MAX_BALANCE_DATES }, (_, index) => `2026-01-${String(index + 1).padStart(2, '0')}`);
-    expect(MAX_BALANCE_DATES).toBe(13);
-    expect(balancesQuerySchema.parse({ at: dates.join(',') }).at).toHaveLength(13);
-    expect(balancesQuerySchema.parse({ at: [...dates, dates[0]].join(',') }).at).toHaveLength(13);
+  // Distinct dates, 28 to a month, so none is a repeat or a date that does not exist.
+  const datesOf = (count: number) =>
+    Array.from({ length: count }, (_, index) => `2026-0${Math.floor(index / 28) + 1}-${String((index % 28) + 1).padStart(2, '0')}`);
+
+  it('takes up to 32 dates, and counts the dates left after repeats are removed', () => {
+    const dates = datesOf(MAX_BALANCE_DATES);
+    expect(MAX_BALANCE_DATES).toBe(32);
+    expect(balancesQuerySchema.parse({ at: dates.join(',') }).at).toHaveLength(32);
+    expect(balancesQuerySchema.parse({ at: [...dates, dates[0]].join(',') }).at).toHaveLength(32);
   });
 
-  it('refuses fourteen dates', () => {
-    const dates = Array.from({ length: MAX_BALANCE_DATES + 1 }, (_, index) => `2026-01-${String(index + 1).padStart(2, '0')}`);
-    expect(firstIssue(balancesQuerySchema.safeParse({ at: dates.join(',') }))).toBe('at: Ask for at most 13 dates at a time');
+  it('refuses 33 dates', () => {
+    expect(firstIssue(balancesQuerySchema.safeParse({ at: datesOf(MAX_BALANCE_DATES + 1).join(',') }))).toBe(
+      'at: Ask for at most 32 dates at a time',
+    );
   });
 
   it('refuses an empty list, a date that is not one, a month, and year 0', () => {
