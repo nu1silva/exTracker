@@ -32,7 +32,7 @@ import {
   recordsQuery,
   replaceRecord,
 } from '../src/records.ts';
-import { balancesQuery, categoryTotalsQuery, fetchBalances, fetchCategoryTotals } from '../src/totals.ts';
+import { balancesQuery, categoryTotalsQuery, dailyTotalsQuery, fetchBalances, fetchCategoryTotals, fetchDailyTotals } from '../src/totals.ts';
 
 const respond = (status: number, body: unknown) => async () =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -583,6 +583,35 @@ describe('fetchCategoryTotals', () => {
   it('keeps its query under ["records"], so a record change reloads it, and never retries a 401', () => {
     const options = categoryTotalsQuery(range);
     expect(options.queryKey).toEqual(['records', 'category-totals', '2026-06-01', '2026-11-30']);
+    const retry = options.retry as (failureCount: number, error: Error) => boolean;
+    expect(retry(0, new UnauthorizedError())).toBe(false);
+    expect(retry(0, new Error('down'))).toBe(true);
+    expect(retry(1, new Error('down'))).toBe(false);
+  });
+});
+
+describe('fetchDailyTotals', () => {
+  const total = { date: '2026-11-03', accountId: '0b6e9f1c-3f3a-4f43-9d2c-6a1f6b2f9e11', currency: 'EUR', incomeMinor: 0, expenseMinor: -300 };
+  const range = { from: '2026-10-01', to: '2026-11-25' };
+
+  it('asks for the dates in the query string and parses the rows', async () => {
+    const { calls, fetchImpl } = recording(200, { dailyTotals: [total] });
+
+    await expect(fetchDailyTotals(range, undefined, fetchImpl)).resolves.toEqual({ dailyTotals: [total] });
+
+    expect(calls[0]?.url).toBe('/api/daily-totals?from=2026-10-01&to=2026-11-25');
+    expect(calls[0]?.init.method).toBeUndefined();
+  });
+
+  it('throws UnauthorizedError for a 401, and an error for an amount that is not whole', async () => {
+    await expect(fetchDailyTotals(range, undefined, respond(401, apiError('UNAUTHORIZED')))).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(fetchDailyTotals(range, undefined, respond(200, { dailyTotals: [{ ...total, expenseMinor: 1.5 }] }))).rejects.toThrow();
+    await expect(fetchDailyTotals(range, undefined, respond(200, { dailyTotals: [{ ...total, date: 'yesterday' }] }))).rejects.toThrow();
+  });
+
+  it('keeps its query under ["records"], so a record change reloads it, and never retries a 401', () => {
+    const options = dailyTotalsQuery(range);
+    expect(options.queryKey).toEqual(['records', 'daily-totals', '2026-10-01', '2026-11-25']);
     const retry = options.retry as (failureCount: number, error: Error) => boolean;
     expect(retry(0, new UnauthorizedError())).toBe(false);
     expect(retry(0, new Error('down'))).toBe(true);
