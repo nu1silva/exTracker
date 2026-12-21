@@ -10,7 +10,9 @@ records. An account at a zero balance, or a category, can be archived: it leaves
 keeps its records. A category with records is deleted by moving them to another one. Budgets (the
 Budgets tab and a dashboard card) give one or more expense categories a monthly limit and show what
 is left each month. Analytics (the Analytics tab, and Where it went on the dashboard) shows income
-against expenses, spending by category and the balance over time, in one currency at a time.
+against expenses, spending by category and the balance over time, in one currency at a time. The
+dashboard's overview gives a month's total balance by day, its money in and out, and its spending
+against the month before.
 [README.md](README.md) covers running the stack, every environment variable and
 the migration steps. This file covers what you need to change the code.
 
@@ -140,7 +142,7 @@ docker compose up --build                             # full stack on http://loc
     `balanceThrough(upTo)` is the same expression with each sum also stopping at a date, and the
     dates are joined in as one `values` list (`d.on_date`), so one statement answers every date. The
     Accounts tab's balance has no date, so it still counts records dated ahead. An account has a
-    row only from its opening date, and at most 13 dates are asked (`MAX_BALANCE_DATES`).
+    row only from its opening date, and at most 32 dates are asked (`MAX_BALANCE_DATES`: a month's days and the end of the month before).
   - The `CHECK` lists for kinds and amounts are written out in the table file, with tests that keep
     them equal to `RECORD_KINDS` and `MAX_AMOUNT_MINOR`.
 - **Archiving.** `accounts` and `categories` have `archived_at`, null while active. Responses carry
@@ -232,6 +234,29 @@ docker compose up --build                             # full stack on http://loc
     its dot is a `<circle>` in a second SVG over it: in the stretched one it would be an ellipse.
   - **Records has a Category filter** (`category` in the address, `categoryFilterOptions`): a
     category matches its subcategories' records. "See these records" links to it.
+- **The dashboard's overview** (`Overview.tsx`, `SpendingAgainstCard.tsx`) reads `GET /api/balances` for
+  each day of the month and `GET /api/daily-totals?from=&to=` (`dailyTotals` in `records.ts`, beside
+  `categoryTotals`): one row per day, account and currency with `incomeMinor` and `expenseMinor`
+  (expenses less refunds, transfers left out), at most 62 days apart (`MAX_DAILY_TOTALS_SPAN_DAYS`,
+  `withinDays` in shared). Both sums need `.mapWith(Number)`. The figures are pure functions in
+  `overview-figures.ts`.
+  - **The month and the day are in the address** (`?month=2026-10&day=12`, `readDashboardAddress`); a
+    value that is not valid, a month after this one or before the first account's, or a day that
+    does not count, falls back (`dashboardMonth`). `DashboardPage` reads today once and passes the
+    result (`shown`) to the cards. Where it went, Day-to-day budgets, the overview and Spending
+    against take it; Accounts and Latest records do not.
+  - **A month counts to today** when it is the current one, and the whole month otherwise (`countedDays`).
+    The balance line, the facts and the running totals stop there, so they can differ from the
+    Accounts tab, which counts records dated ahead.
+  - **One currency** (`defaultCurrency`, no menu): other currencies' balances are listed as "not
+    counted". The overview does not wait for the budgets: its fourth fact (`leftForDayToDay`) is only
+    there when they loaded.
+  - **The balance line is a step line** (`stepChart`): `M0 y V… H1 V… H2…` in a `viewBox` that is a
+    month's columns wide, so each day's step lies over its day button (`days-28` to `days-31` are
+    classes, since a style would be refused). Its axis (`balanceAxis`) does not start at zero. The dot,
+    band and labels are SVG with percentages, as in `BalanceChart`.
+  - **Spending against follows the overview's day** (`shown.day`), so there is one control. It shares
+    the overview's daily totals request, and the month before is whole.
 - **Money is `bigint` minor units**, sent as JSON integers whose names end in `Minor`
   (`openingBalanceMinor`, `balanceMinor`). One amount is at most `MAX_AMOUNT_MINOR` (10^13 − 1).
   A currency's decimals come from the ISO 4217 table in `packages/shared` (`currencyMinorUnits`),
@@ -330,7 +355,8 @@ docker compose up --build                             # full stack on http://loc
   both stay testable this way. Pages with hooks export a props-only view for the tests
   (`LoginPage` and `LoginView`, `AccountsPage` and `AccountsView`, `CategorySettings` and
   `CategorySettingsView`, `RecordsPage` and `RecordsView`, `BudgetsPage` and `BudgetsView`, `AnalyticsPage` and
-  `AnalyticsView`, `WhereItWentCard` and `WhereItWentCardView`), and `AuthGate` has no hooks so
+  `AnalyticsView`, `WhereItWentCard` and `WhereItWentCardView`, `Overview` and `OverviewView`,
+  `SpendingAgainstCard` and `SpendingAgainstCardView`), and `AuthGate` has no hooks so
   tests can call it directly. A container that only combines queries is tested by rendering it with a
   seeded `QueryClient`, since server rendering fetches nothing (`LatestRecordsCard`,
   `DashboardBudgetsCard`, the account page's records); give the client `retryOnMount: false` to show a failed query, or it shows loading. `renderToStaticMarkup` writes `noValidate` and orders attributes its
