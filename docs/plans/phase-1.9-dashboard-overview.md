@@ -1,7 +1,8 @@
 # Phase 1.9: Dashboard overview
 
-- **Status:** In progress on `feature/dashboard-overview`. The five questions were settled by the
-  project owner on 2026-12-21. Not yet reviewed with `/review-plan`
+- **Status:** Built on `feature/dashboard-overview` (steps 1 to 6), and checked end to end on
+  2026-12-21 (below). The five questions were settled by the project owner on 2026-12-21. Not
+  reviewed with `/review-plan`
 - **Date:** 2026-12-21
 - **Branch:** `feature/dashboard-overview`
 
@@ -181,6 +182,68 @@ balance, in and out; a transfer between currencies; an expense dated tomorrow, w
 figure; a month before any account (the arrows stop); the address keeps month and day; Spending
 against for the picked day, a shorter month before; Where it went and Day-to-day budgets for a past
 month; a keyboard walk through the day buttons; dark theme; 390 px width.
+
+### Result of the check
+
+Run on 2026-12-21, after steps 1 to 6, in a Compose project of its own (`-p extracker-e2e19`, an env
+file outside the repository, port 19080, sign-up open, the database also published on
+`127.0.0.1:55420` by a second Compose file outside the repository), so the `extracker` volume and
+`.env` were not used. It was built with `docker compose up --build`, so the API ran on Postgres 17
+over node-postgres. Three users were made through the API: the first with four accounts (ING
+Checking and Savings in EUR, Savings opened on 10 November; Wise USD; an archived EUR card), the 24
+suggested categories, one day-to-day budget (Eating, €600.00 over Food) and 17 records from October
+to the day after today, among them an EUR-to-USD transfer and a record dated tomorrow; the second
+with one account and one expense of €777.77; the third with no account. The browser was Chromium
+driven by Playwright, by a script that is not in the repository; it signed in with the cookie the
+API gave at sign-up, because signing in through the form many times in a few seconds meets the
+sign-in rate limit, which is on in production. Every expected figure was summed by hand in the
+script from the records it had created, with no code from the app, and compared with what the API
+and the screen showed.
+
+| Item | Result |
+| --- | --- |
+| API | `GET /api/daily-totals` over 2026-11-01 to 2026-12-21 gave 9 rows whose integers (so `mapWith(Number)` works on node-postgres) sum to the hand figures for each month and each currency. `GET /api/balances` with the end of the month before and each day of the month, 32 dates, equals the hand sums of the EUR accounts on every date. 62 days apart answered `200` and 63 `400`; 33 dates `400`; no session `401` |
+| Overview, this month | Passed. Total balance €12,630.00, "€285.00 less than at the end of November", "Also US$1,050.40 in USD, not counted.", Money in €50.00, Money out €135.00 and "Short so far" €85.00, all equal to the hand sums to today. The €99.00 expense dated tomorrow is in none of them, and "Where it went" says Food €95.00 |
+| Left for day-to-day | Passed: "€40.60 a day until 31 December", €406.00, which is €600.00 less Food's €194.00 for the whole month, the record dated tomorrow included, as the Budgets tab counts it |
+| Day buttons and picked day | 31 buttons, 21 enabled, the 21st pressed. Picking the 1st, 5th, 12th, 14th and 21st showed that day's balance, In and Out as the hand sums. The 12th, with the EUR-to-USD transfer of €200.00, fell by that much and has €0.00 In and Out. On the 14th, which has only a refund, Out is "−€15.00" |
+| Spending against | Passed for the 1st, 5th, 14th and 21st: "€20.00 less", "€5.00 less", "€20.00 less" and "€10.00 more", with the sentences "By 21 December: €135.00 now, €125.00 in November" equal to the hand sums of the month and of the same days of the month before |
+| Previous month | Passed. November: total €12,915.00, Money in €3,280.00, Money out €125.00 (the USD expense is not in it), "Kept", no Left for day-to-day, "November, compared with October", "Spending against October", the 30th picked, and Next on. Savings opening on 10 November makes the total rise by €2,000.00 on that day, from €7,635.00 to €9,635.00 |
+| Address | `?day=5` survives a reload, and the month arrows set `?month=`. `?month=2026-01` shows January with Previous off, its total equal to the hand sum and no change sentence; `?month=2025-12` and `?month=2099-01&day=40` show the current month |
+| Keyboard | Focusing the first day and pressing Tab, Enter picked the 2nd; Tab, Space picked the 3rd. Focus stayed on a day button, and Spending against followed |
+| Other users | With the second user's cookie the API returned one daily row and one balance, and the screen showed a total of −€654.32 and none of ING, Wise, Savings or Eating. The third user's dashboard says "Add an account to see your balance and where it goes.", with both arrows off and a link to `/accounts/new` |
+| Browser | In light and dark at 1280 px, and light and dark at 375 px, and light at 768 px: no console error, warning or Content-Security-Policy violation (nginx sent the policy), no horizontal scroll on the page, and both dots square. At 375 px the balance chart scrolls inside the hero |
+| Logs | 2,211 lines in `docker compose logs api`, 218 of them on `/api/daily-totals` or `/api/balances`, and none of the names, email addresses, budget name or typed amounts. The URLs carry dates only. `migrate` applied the existing migrations and this branch adds no migration file |
+
+Not done: a run on the Vite dev server (port 5173, `StrictMode`), and a comparison of Where it went
+and Day-to-day budgets for the current month with `main`'s, which I did not run; the checks above
+compare them with hand sums.
+
+The screenshots showed three layout defects that the checks could not, and `5084e7c` fixes them: the
+total balance wrapped onto two lines beside the chart at 1280 px; the top label of the balance axis
+was cut off by the box that scrolls the chart; and at 375 px the picked day was off the edge of the
+scrolled chart. The first run of the script also had failures that were its own: it expected "Kept so
+far" where the figure was negative, wrote money out without its sign, read the picked day before the
+page had changed, and signed in so often that it met the sign-in rate limit.
+
+### Deviations from the plan
+
+- **`DayButtons`, the step chart and the picked day's line are in `OverviewChart.tsx`**, not in files
+  of their own.
+- **The total balance's size follows its column** (`14cqw`, a container query unit), not the screen's
+  width (`12vw`) as the design has it, because at 1280 px the column is 330 px wide and "€12,630.00"
+  at 60 px did not fit.
+- **The balance axis labels sit under their lines**, as the design draws them, except the lowest,
+  which sits above its own so it is not drawn into the day buttons.
+- **The chart scrolls to the picked day** when it changes, which the plan and the design do not have:
+  on a phone the 760 px chart showed only the first days, and the picked day, 21 December, was off the
+  edge.
+- **"Out" on a day with only a refund is negative** ("−€15.00"). Money out is expenses less refunds
+  (D7), as on the Records and Analytics tabs; it is not clamped at zero.
+- **Spending against has an empty state** ("Nothing spent in December or November yet.") instead of
+  two flat lines, and the overview has one for a person without an account.
+- **A test of phase 1.8's was fixed on the way** (`00c5c37`): the archived-account test of category
+  totals failed in about a third of the runs, because its expected lines put a random account id
+  before "ING".
 
 ## Risks
 
