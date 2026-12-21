@@ -483,8 +483,10 @@ describe('runningTotals, spendingAgainst and the sentences', () => {
   it('has an axis from zero for spending that is all refunds, and for no spending', () => {
     const refunds = spendingAgainst([day('2026-11-01', -3000)], 'EUR', shownOn('2026-11-03'));
     expect(refunds.axis.bottomMinor).toBeLessThan(0);
+    expect(refunds.empty).toBe(false);
     const none = spendingAgainst([], 'EUR', shownOn('2026-11-03'));
-    expect(none).toMatchObject({ nowMinor: 0, previousMinor: 0, differenceMinor: 0 });
+    expect(none).toMatchObject({ nowMinor: 0, previousMinor: 0, differenceMinor: 0, empty: true });
+    expect(spendingAgainst([day('2026-10-05', 100)], 'EUR', shownOn('2026-11-03')).empty).toBe(false);
     expect(none.nowPath).toBe('M0 100 L1 100 L2 100');
   });
 });

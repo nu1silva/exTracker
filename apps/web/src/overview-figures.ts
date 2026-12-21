@@ -343,6 +343,8 @@ export interface SpendingAgainst {
   /** Positive when this month has spent more. */
   differenceMinor: number;
   dot: { x: number; y: number };
+  /** Nothing was spent in either month, so there is nothing to compare. */
+  empty: boolean;
   /** The days named under the plot, 1, 8, 15, 22 and the last, with their place in percent. */
   dayLabels: { day: number; x: number }[];
 }
@@ -381,6 +383,7 @@ export function spendingAgainst(rows: DailyTotal[], currency: string, shown: Das
     previousMinor,
     differenceMinor: nowMinor - previousMinor,
     dot: { x: round2(((shown.day - 1) / span) * 100), y: round2(100 - axisPercent(nowMinor, axis)) },
+    empty: [...now, ...previous].every((total) => total === 0),
     dayLabels: days.map((day) => ({ day, x: round2(((day - 1) / span) * 100) })),
   };
 }

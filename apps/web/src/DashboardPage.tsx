@@ -16,6 +16,7 @@ import {
   type DashboardMonth,
 } from './overview-figures.ts';
 import { useCurrentUser } from './RequireUser.tsx';
+import { SpendingAgainstCard } from './SpendingAgainstCard.tsx';
 import { WhereItWentCard } from './WhereItWentCard.tsx';
 
 /** Before the accounts are known any month may be asked for, so an address with a month is not turned back to this one at once. */
@@ -65,6 +66,7 @@ export function DashboardView({
       </div>
       <div className="dashboard-cards">
         <AccountsCard locale={user.locale} />
+        <SpendingAgainstCard locale={user.locale} baseCurrency={user.baseCurrency} shown={shown} />
         <LatestRecordsCard locale={user.locale} />
       </div>
     </main>

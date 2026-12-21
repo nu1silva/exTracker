@@ -197,6 +197,14 @@ describe('DashboardView', () => {
     expect(html.indexOf('Accounts</h2>')).toBeLessThan(html.indexOf('Latest records</h2>'));
   });
 
+  it('has Spending against the month before between Accounts and Latest records', () => {
+    const html = render(<DashboardView user={user} shown={shown} onMonth={() => {}} onDay={() => {}} />);
+    expect(html).toContain('<h2 id="spending-against-title" class="h2">Spending against October</h2>');
+    expect(html).toContain('Loading your spending…');
+    expect(html.indexOf('Accounts</h2>')).toBeLessThan(html.indexOf('Spending against October</h2>'));
+    expect(html.indexOf('Spending against October</h2>')).toBeLessThan(html.indexOf('Latest records</h2>'));
+  });
+
   it('has the Where it went card first, with a link to the Analytics tab', () => {
     const html = render(<DashboardView user={user} shown={shown} onMonth={() => {}} onDay={() => {}} />);
     expect(html).toContain('<h2 id="where-it-went-title" class="h2">Where it went</h2>');
