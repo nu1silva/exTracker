@@ -219,10 +219,11 @@ describe('GET /api/category-totals', () => {
     expect((await call(s.app, 'POST', `/api/accounts/${closed.id}/archive`, s.cookie)).statusCode).toBe(200);
     expect((await call(s.app, 'POST', `/api/categories/${s.leisure.id}/archive`, s.cookie)).statusCode).toBe(200);
 
-    expect(lines(s, await totals(s, '2026-11-01', '2026-11-30'))).toEqual([
-      `2026-11 ${closed.id} Food expense EUR 5000`,
-      '2026-11 ING Leisure expense EUR 700',
-    ]);
+    // The closed account has no name in `lines`, so its random id is in the text: sort the expected
+    // rows as `lines` does, or the test fails when the id starts with a letter.
+    expect(lines(s, await totals(s, '2026-11-01', '2026-11-30'))).toEqual(
+      [`2026-11 ${closed.id} Food expense EUR 5000`, '2026-11 ING Leisure expense EUR 700'].sort(),
+    );
   });
 
   it('never shows another user’s records, and does not count a person’s own twice', async () => {
