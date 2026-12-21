@@ -1,6 +1,6 @@
 # Phase 1.4: Categories
 
-- **Status:** Built on `feature/categories`, not merged yet. Steps 1 to 8 are done; see "Notes from building it". The three open questions were settled by the project owner on 2026-12-04
+- **Status:** Built and merged (PR #19, 2026-12-15). Steps 1 to 8 are done; see "Notes from building it". The three open questions were settled by the project owner on 2026-12-04
 - **Date:** 2026-12-04
 - **Branch:** `feature/categories`
 
