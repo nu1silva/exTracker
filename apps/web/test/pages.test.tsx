@@ -94,7 +94,7 @@ describe('AppShell', () => {
     expect(html).toContain('sam@example.com');
     // Dashboard is the current page, then Accounts, Records and Settings.
     expect(html).toMatch(
-      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><a [^>]*href="\/records"[^>]*>Records<\/a><a [^>]*href="\/budgets"[^>]*>Budgets<\/a><a [^>]*href="\/settings"[^>]*>Settings<\/a><\/nav>/,
+      /<nav class="tabs" aria-label="Main"><a aria-current="page"[^>]*>Dashboard<\/a><a [^>]*href="\/accounts"[^>]*>Accounts<\/a><a [^>]*href="\/records"[^>]*>Records<\/a><a [^>]*href="\/budgets"[^>]*>Budgets<\/a><a [^>]*href="\/analytics"[^>]*>Analytics<\/a><a [^>]*href="\/settings"[^>]*>Settings<\/a><\/nav>/,
     );
   });
 
@@ -191,7 +191,15 @@ describe('DashboardView', () => {
     expect(html.indexOf('Accounts</h2>')).toBeLessThan(html.indexOf('Latest records</h2>'));
   });
 
-  it('has the Day-to-day budgets card first, before Accounts and Latest records, with a link to the tab', () => {
+  it('has the Where it went card first, with a link to the Analytics tab', () => {
+    const html = render(<DashboardView user={user} />);
+    expect(html).toContain('<h2 id="where-it-went-title" class="h2">Where it went</h2>');
+    expect(html).toMatch(/href="\/analytics"[^>]*>Analytics<\/a>/);
+    expect(html).toContain('Loading where your money went…');
+    expect(html.indexOf('Where it went</h2>')).toBeLessThan(html.indexOf('Day-to-day budgets</h2>'));
+  });
+
+  it('has the Day-to-day budgets card next to it, before Accounts and Latest records, with a link to the tab', () => {
     const html = render(<DashboardView user={user} />);
     expect(html).toContain('<h2 id="dashboard-budgets-title" class="h2">Day-to-day budgets</h2>');
     expect(html).toContain('href="/budgets"');

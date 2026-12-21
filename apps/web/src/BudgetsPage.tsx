@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
-import type { Budget, Category, SpendingRow } from '@extracker/shared';
+import type { Budget, Category, CategoryTotal } from '@extracker/shared';
 import { BudgetBar, BudgetHatchDefs, BudgetLegend, PaceMarker } from './BudgetBar.tsx';
 import { BudgetFormDrawer } from './BudgetForm.tsx';
 import { BudgetHistoryChart } from './BudgetHistory.tsx';
@@ -20,13 +20,14 @@ import {
   type BudgetLine,
   type BudgetMonth,
 } from './budget-figures.ts';
-import { budgetsQuery, spendingQuery } from './budgets.ts';
+import { budgetsQuery } from './budgets.ts';
 import { categoriesQuery } from './categories.ts';
 import { shiftMonth, todayIsoDate } from './dates.ts';
 import { LoadError } from './LoadError.tsx';
 import { formatMoney } from './money.ts';
 import { MonthNav } from './MonthNav.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
+import { categoryTotalsQuery } from './totals.ts';
 
 /**
  * The Budgets tab, at /budgets and /budgets/:id. The New and Edit budget forms are drawers over it,
@@ -44,7 +45,7 @@ export function BudgetsPage({ drawer }: { drawer?: 'add' | 'edit' }) {
 
   const budgets = useQuery(budgetsQuery);
   const categories = useQuery(categoriesQuery);
-  const spending = useQuery(spendingQuery(spendingRange(month)));
+  const spending = useQuery(categoryTotalsQuery(spendingRange(month)));
   const queries = [budgets, categories, spending];
   const ready = budgets.data !== undefined && categories.data !== undefined && spending.data !== undefined;
 
@@ -67,7 +68,7 @@ export function BudgetsPage({ drawer }: { drawer?: 'add' | 'edit' }) {
       search={search}
       data={
         budgets.data && categories.data && spending.data
-          ? { budgets: budgets.data.budgets, categories: categories.data.categories, spending: spending.data.spending }
+          ? { budgets: budgets.data.budgets, categories: categories.data.categories, spending: spending.data.categoryTotals }
           : undefined
       }
       selectedId={id}
@@ -111,7 +112,7 @@ export interface BudgetsViewProps {
   today: string;
   /** What the address keeps for links: `?month=2026-10`, or nothing. */
   search: string;
-  data: { budgets: Budget[]; categories: Category[]; spending: SpendingRow[] } | undefined;
+  data: { budgets: Budget[]; categories: Category[]; spending: CategoryTotal[] } | undefined;
   /** From the address. Without one, the first budget is shown. */
   selectedId: string | undefined;
   onMonth: (delta: -1 | 1) => void;
@@ -177,7 +178,7 @@ function BudgetsLayout({
   selectedId,
 }: {
   shown: BudgetMonth;
-  data: { budgets: Budget[]; categories: Category[]; spending: SpendingRow[] };
+  data: { budgets: Budget[]; categories: Category[]; spending: CategoryTotal[] };
   month: string;
   today: string;
   locale: string;
@@ -351,7 +352,7 @@ function BudgetDetails({
   search,
 }: {
   line: BudgetLine;
-  data: { budgets: Budget[]; categories: Category[]; spending: SpendingRow[] };
+  data: { budgets: Budget[]; categories: Category[]; spending: CategoryTotal[] };
   month: string;
   today: string;
   locale: string;

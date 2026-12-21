@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router';
 import { AccountsPage } from './AccountsPage.tsx';
+import { AnalyticsPage } from './AnalyticsPage.tsx';
 import { BudgetsPage } from './BudgetsPage.tsx';
 import { DashboardPage } from './DashboardPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
@@ -28,6 +29,7 @@ export function App() {
         <Route path="budgets/new" element={<BudgetsPage drawer="add" />} />
         <Route path="budgets/:id" element={<BudgetsPage />} />
         <Route path="budgets/:id/edit" element={<BudgetsPage drawer="edit" />} />
+        <Route path="analytics" element={<AnalyticsPage />} />
         {/* Each section of Settings is a page. The category drawers are over Categories. */}
         <Route path="settings" element={<Navigate to="/settings/profile" replace />} />
         <Route path="settings/profile" element={<SettingsPage section="profile" />} />

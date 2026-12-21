@@ -13,6 +13,7 @@ import { RecordFactList } from './RecordFacts.tsx';
 import { useCurrentUser } from './RequireUser.tsx';
 import { KIND_OPTIONS, drawerSearch } from './record-form.ts';
 import {
+  categoryFilterOptions,
   changeRecordsAddress,
   dayTotalText,
   filterRecords,
@@ -34,8 +35,9 @@ import { recordQuery, recordsQuery } from './records.ts';
 
 /**
  * The Records tab, at /records and /records/:id: one calendar month at a time (D18). The month and
- * the two filters are in the address, so Back and a link from the Accounts tab keep them; the
- * search text is only in the page, so what people type about their spending is never in a URL or a log.
+ * the three filters (account, category and kind) are in the address, so Back and a link from the
+ * Accounts tab or from Analytics keep them; the search text is only in the page, so what people type
+ * about their spending is never in a URL or a log.
  */
 export function RecordsPage() {
   const user = useCurrentUser();
@@ -102,6 +104,7 @@ export function RecordsPage() {
       }
       month={address.month}
       accountId={address.accountId}
+      categoryId={address.categoryId}
       kind={address.kind}
       search={search}
       selectedId={id}
@@ -117,11 +120,12 @@ export function RecordsPage() {
       // A record belongs to one month, so moving to another leaves the selection behind.
       onMonth={(delta) => void navigate(recordsListTarget(params, { month: shiftMonth(address.month, delta) }))}
       onAccount={(accountId) => setParams((current) => changeRecordsAddress(current, { accountId: accountId ?? null }))}
+      onCategory={(categoryId) => setParams((current) => changeRecordsAddress(current, { categoryId: categoryId ?? null }))}
       onKind={(nextKind) => setParams((current) => changeRecordsAddress(current, { kind: nextKind ?? null }))}
       onSearch={setSearch}
       onClear={() => {
         setSearch('');
-        setParams((current) => changeRecordsAddress(current, { accountId: null, kind: null }));
+        setParams((current) => changeRecordsAddress(current, { accountId: null, categoryId: null, kind: null }));
       }}
     />
   );
@@ -139,6 +143,8 @@ export interface RecordsViewProps {
   /** "2026-11", from the address. */
   month: string;
   accountId: string | undefined;
+  /** From the address: a category, which includes its subcategories, or a subcategory. */
+  categoryId: string | undefined;
   kind: RecordKind | undefined;
   /** The typed text. Held in the page, not the address. */
   search: string;
@@ -156,6 +162,7 @@ export interface RecordsViewProps {
   headingRef?: Ref<HTMLHeadingElement>;
   onMonth: (delta: number) => void;
   onAccount: (accountId: string | undefined) => void;
+  onCategory: (categoryId: string | undefined) => void;
   onKind: (kind: RecordKind | undefined) => void;
   onSearch: (text: string) => void;
   onClear: () => void;
@@ -166,17 +173,19 @@ export function RecordsView(props: RecordsViewProps) {
   const ready = status === 'ready' && data ? data : undefined;
   const lookups = ready ? recordLookups(ready.accounts, ready.categories) : undefined;
 
-  // An account that is not in the list, deleted elsewhere for example, filters nothing.
+  // An account or a category that is not in the list, deleted elsewhere for example, filters nothing.
   const accountId = ready?.accounts.some((account) => account.id === props.accountId) ? props.accountId : undefined;
+  const categoryId = ready?.categories.some((category) => category.id === props.categoryId) ? props.categoryId : undefined;
   const shown =
     ready && lookups
-      ? filterRecords(ready.records, { accountId, kind: props.kind, search: props.search }, lookups, locale)
+      ? filterRecords(ready.records, { accountId, categoryId, kind: props.kind, search: props.search }, lookups, locale)
       : [];
   const summary = ready && lookups ? summaryText(shown.length, inAndOut(shown, lookups), locale) : '';
   const selected = selectedOf(props, shown);
-  const filtered = accountId !== undefined || props.kind !== undefined || props.search.trim() !== '';
-  // Archived accounts keep their records, so the filter still offers them, apart.
+  const filtered = accountId !== undefined || categoryId !== undefined || props.kind !== undefined || props.search.trim() !== '';
+  // Archived accounts and categories keep their records, so the filters still offer them, apart.
   const archived = ready ? archivedAccounts(ready.accounts, locale) : [];
+  const categoryOptions = ready ? categoryFilterOptions(ready.categories, locale) : undefined;
 
   return (
     <main className="page">
@@ -213,6 +222,31 @@ export function RecordsView(props: RecordsViewProps) {
                     {archived.map((account) => (
                       <option value={account.id} key={account.id}>
                         {account.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            <label className="label records-category">
+              Category
+              <select
+                className="field"
+                name="category"
+                value={categoryId ?? ''}
+                onChange={(event) => props.onCategory(event.target.value || undefined)}
+              >
+                <option value="">All categories</option>
+                {categoryOptions?.active.map((option) => (
+                  <option value={option.id} key={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+                {categoryOptions && categoryOptions.archived.length > 0 && (
+                  <optgroup label="Archived">
+                    {categoryOptions.archived.map((option) => (
+                      <option value={option.id} key={option.id}>
+                        {option.label}
                       </option>
                     ))}
                   </optgroup>

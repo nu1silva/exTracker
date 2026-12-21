@@ -43,6 +43,9 @@ body { margin: 0; }
 .ex .row { display: grid; align-items: center; gap: 12px; width: calc(100% + 24px); margin: 0 -12px; padding: 0 12px; min-height: 52px; border: 0; border-radius: 10px; background: transparent; text-align: left; }
 .ex .row:hover { background: var(--raised); }
 .ex .row[aria-pressed="true"], .ex .row[aria-expanded="true"] { background: var(--raised); }
+.ex .catrow { grid-template-columns: 10px minmax(0, 1fr) 52px 100px 110px; }
+.ex .subrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 34px; padding-right: 122px; }
+.ex .catbar { grid-template-columns: minmax(0, 1.1fr) minmax(0, 2.2fr) 96px; }
 
 /* Segmented control, as in docs/designs/v1/components.css */
 .ex .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raised); }
@@ -64,4 +67,8 @@ body { margin: 0; }
   .ex .topbar { padding-top: 8px; }
   .ex .tabs { order: 3; flex-basis: 100%; }
   .ex .tab { height: 48px; }
+  .ex .catrow { grid-template-columns: 10px minmax(0, 1fr) 40px auto; }
+  .ex .catrow > :nth-child(5) { display: none; }
+  .ex .subrow { padding-right: 0; }
+  .ex .catbar { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) 80px; }
 }

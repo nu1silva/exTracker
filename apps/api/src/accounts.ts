@@ -1,5 +1,5 @@
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import type { Account, AccountTotal, AccountType, CreateAccountInput, UpdateAccountInput } from '@extracker/shared';
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import type { Account, AccountTotal, AccountType, BalanceAt, CreateAccountInput, UpdateAccountInput } from '@extracker/shared';
 import type { DrizzleDb } from './db/client.ts';
 import { accounts, records } from './db/schema.ts';
 import { constraintOf } from './db-error.ts';
@@ -16,20 +16,28 @@ import { httpError } from './http-error.ts';
 // from counting twice. sum() over bigint is numeric, which both drivers return as text, and
 // node-postgres returns bigint as text too, so mapWith(Number) is what adds numbers and not strings.
 //
+// With `upTo`, the balance at the end of that date: each sum also stops at it (D6 of phase 1.8). The
+// balance of the Accounts tab has none, so it counts every record, future-dated ones too.
+//
 // Each sum is its own `sql` and not written inside the selected one. In a select from one table,
 // Drizzle drops the table name from the columns it finds directly in a selected `sql`, and
 // `"account_id" = "id"` in a subquery on `records` would then compare two columns of `records`.
-const sentSum = sql`(
-  select sum(case when ${records.kind} in ('income', 'refund') then ${records.amountMinor} else -${records.amountMinor} end)
-  from ${records}
-  where ${records.accountId} = ${accounts.id} and ${records.date} > ${accounts.openingDate}
-)`;
-const receivedSum = sql`(
-  select sum(${records.toAmountMinor})
-  from ${records}
-  where ${records.toAccountId} = ${accounts.id} and ${records.date} > ${accounts.openingDate}
-)`;
-const balanceMinor = sql<number>`${accounts.openingBalanceMinor} + coalesce(${sentSum}, 0) + coalesce(${receivedSum}, 0)`.mapWith(Number);
+function balanceThrough(upTo?: SQL) {
+  const until = upTo ? sql` and ${records.date} <= ${upTo}` : sql``;
+  const sentSum = sql`(
+    select sum(case when ${records.kind} in ('income', 'refund') then ${records.amountMinor} else -${records.amountMinor} end)
+    from ${records}
+    where ${records.accountId} = ${accounts.id} and ${records.date} > ${accounts.openingDate}${until}
+  )`;
+  const receivedSum = sql`(
+    select sum(${records.toAmountMinor})
+    from ${records}
+    where ${records.toAccountId} = ${accounts.id} and ${records.date} > ${accounts.openingDate}${until}
+  )`;
+  return sql<number>`${accounts.openingBalanceMinor} + coalesce(${sentSum}, 0) + coalesce(${receivedSum}, 0)`.mapWith(Number);
+}
+
+const balanceMinor = balanceThrough();
 
 // Exactly the fields of the response, so `user_id` never reaches a client.
 const columns = {
@@ -97,6 +105,34 @@ export function totalsByCurrency(list: Account[], baseCurrency: string): Account
   return [...sums]
     .map(([currency, balanceMinor]) => ({ currency, balanceMinor }))
     .sort((a, b) => rank(a.currency) - rank(b.currency) || (a.currency < b.currency ? -1 : 1));
+}
+
+/**
+ * What each account held at the end of each date (D6 of phase 1.8): the opening balance plus its
+ * records up to and including the date. A date before an account's opening date has no row for it,
+ * and the opening date itself gives the opening balance. Archived accounts are included, as they
+ * keep their records. The dates are joined in as a `values` list, so one statement answers every
+ * date, and each is a bound parameter.
+ *
+ * Sorted here, not with ORDER BY, as the lists are: text sorts differently on Postgres and PGlite.
+ */
+export async function balancesAt(db: DrizzleDb, userId: string, dates: string[]): Promise<BalanceAt[]> {
+  const onDate = sql`d.on_date`;
+  const asked = sql`(values ${sql.join(
+    dates.map((date) => sql`(${date}::date)`),
+    sql`, `,
+  )}) as d(on_date)`;
+  const rows = await db
+    .select({ date: sql<string>`${onDate}`, accountId: accounts.id, balanceMinor: balanceThrough(onDate) })
+    .from(accounts)
+    .crossJoin(asked)
+    .where(and(eq(accounts.userId, userId), lte(accounts.openingDate, onDate)));
+  return rows.sort((a, b) => compare(a.date, b.date) || compare(a.accountId, b.accountId));
+}
+
+/** By code point, the same on every database. */
+function compare(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export async function createAccount(db: DrizzleDb, userId: string, input: CreateAccountInput): Promise<Account> {

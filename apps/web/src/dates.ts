@@ -115,6 +115,13 @@ export function formatShortMonth(month: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(date);
 }
 
+/** "Nov 2026" for "2026-11": the end of a chart's axis, where the year says which November. */
+export function formatShortMonthYear(month: string, locale: string): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return month;
+  return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
 /** "30 November" for "2026-11-30": the day a sentence counts to. */
 export function formatDayMonth(isoDate: string, locale: string): string {
   const date = new Date(`${isoDate}T00:00:00Z`);

@@ -1,5 +1,5 @@
 import { RECORD_KINDS, type Account, type Category, type MoneyRecord, type RecordKind } from '@extracker/shared';
-import { categoryLabel, colorClass } from './category-tree.ts';
+import { categoryLabel, colorClass, fullCategoryTree, isArchivedInEffect } from './category-tree.ts';
 import { MONTH_PATTERN, addDays, formatFullDay, monthOf } from './dates.ts';
 import { formatMoney, formatTotals } from './money.ts';
 import { KIND_LABELS, formatRate, personalRate, withoutDrawer } from './record-form.ts';
@@ -110,9 +110,17 @@ export function formatRecordAmount(amount: RecordAmount | undefined, locale: str
 
 export interface RecordFilters {
   accountId?: string | undefined;
+  /** A category matches its own records and its subcategories'; a subcategory only its own (D9). */
+  categoryId?: string | undefined;
   kind?: RecordKind | undefined;
   /** Typed text. Matches the title, the category and the account names, ignoring case. */
   search?: string | undefined;
+}
+
+/** Whether a record is in the category, or in one of its subcategories. A transfer is in none. */
+function inCategory(record: MoneyRecord, categoryId: string, lookups: RecordLookups): boolean {
+  if (record.categoryId === null) return false;
+  return record.categoryId === categoryId || lookups.categories.get(record.categoryId)?.parentId === categoryId;
 }
 
 /** The records that pass the filters, in the order given. An account matches both sides of a transfer. */
@@ -128,6 +136,7 @@ export function filterRecords(
     if (filters.accountId !== undefined && record.accountId !== filters.accountId && record.toAccountId !== filters.accountId) {
       return false;
     }
+    if (filters.categoryId !== undefined && !inCategory(record, filters.categoryId, lookups)) return false;
     if (query === '') return true;
     const text = [
       recordTitle(record, lookups, filters.accountId),
@@ -140,6 +149,37 @@ export function filterRecords(
       .toLocaleLowerCase(locale);
     return text.includes(query);
   });
+}
+
+export interface CategoryFilterOption {
+  id: string;
+  /** "Food", or "Food › Groceries" for a subcategory, which is never shown by its name alone. */
+  label: string;
+}
+
+/**
+ * The Category select (D9): every category followed by its subcategories, expense then income, by
+ * name. What is archived in effect has its own group, as archived accounts do in the Account select,
+ * because its records are still in the list.
+ */
+export function categoryFilterOptions(
+  categories: Category[],
+  locale: string,
+): { active: CategoryFilterOption[]; archived: CategoryFilterOption[] } {
+  const active: CategoryFilterOption[] = [];
+  const archived: CategoryFilterOption[] = [];
+  for (const node of fullCategoryTree(categories, locale)) {
+    for (const { category, parent } of [
+      { category: node.category, parent: undefined },
+      ...node.subcategories.map((subcategory) => ({ category: subcategory, parent: node.category })),
+    ]) {
+      (isArchivedInEffect(category, categories) ? archived : active).push({
+        id: category.id,
+        label: categoryLabel(category, parent),
+      });
+    }
+  }
+  return { active, archived };
 }
 
 export interface DayGroup {
@@ -252,10 +292,11 @@ export function recordFacts(record: MoneyRecord, lookups: RecordLookups, locale:
   return facts;
 }
 
-/** What the Records tab keeps in its address: the month, and the two filters. The search text is not. */
+/** What the Records tab keeps in its address: the month, and the three filters. The search text is not. */
 export interface RecordsAddress {
   month: string;
   accountId: string | undefined;
+  categoryId: string | undefined;
   kind: RecordKind | undefined;
 }
 
@@ -266,6 +307,7 @@ export function readRecordsAddress(params: URLSearchParams, today: string): Reco
   return {
     month: month !== null && MONTH_PATTERN.test(month) ? month : monthOf(today),
     accountId: params.get('account') || undefined,
+    categoryId: params.get('category') || undefined,
     kind,
   };
 }
@@ -276,7 +318,7 @@ export function readRecordsAddress(params: URLSearchParams, today: string): Reco
  */
 export function changeRecordsAddress(
   params: URLSearchParams,
-  changes: { month?: string; accountId?: string | null; kind?: RecordKind | null },
+  changes: { month?: string; accountId?: string | null; categoryId?: string | null; kind?: RecordKind | null },
 ): URLSearchParams {
   const next = new URLSearchParams(params);
   const apply = (name: string, value: string | null | undefined) => {
@@ -286,6 +328,7 @@ export function changeRecordsAddress(
   };
   apply('month', changes.month);
   apply('account', changes.accountId);
+  apply('category', changes.categoryId);
   apply('kind', changes.kind);
   return next;
 }

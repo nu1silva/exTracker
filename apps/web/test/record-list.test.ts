@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Account, Category, MoneyRecord } from '@extracker/shared';
 import {
+  categoryFilterOptions,
   changeRecordsAddress,
   dayTotalText,
   filterRecords,
@@ -171,6 +172,21 @@ describe('filterRecords', () => {
     expect(run({ accountId: yen.id })).toEqual([]);
   });
 
+  it('filters by category: a category holds its subcategories’ records, a subcategory only its own', () => {
+    const direct = rec({ categoryId: food.id, description: 'Market' });
+    const withDirect = [...all, direct];
+    const runWith = (filters: Parameters<typeof filterRecords>[1]) => filterRecords(withDirect, filters, lookups, 'en-IE');
+    expect(runWith({ categoryId: food.id })).toEqual([expense, refund, direct]);
+    expect(runWith({ categoryId: groceries.id })).toEqual([expense, refund]);
+    expect(runWith({ categoryId: salary.id })).toEqual([income]);
+    expect(runWith({ categoryId: bill.id })).toEqual([]);
+  });
+
+  it('never matches a transfer, which has no category, or a category that is not in the list', () => {
+    expect(run({ categoryId: food.id })).not.toContain(sameTransfer);
+    expect(run({ categoryId: id(999) })).toEqual([]);
+  });
+
   it('searches the title, the category and the account names, ignoring case', () => {
     expect(run({ search: 'ALBERT' })).toEqual([expense]);
     expect(run({ search: 'groceries' })).toEqual([expense, refund]);
@@ -191,6 +207,9 @@ describe('filterRecords', () => {
   it('combines the filters', () => {
     expect(run({ accountId: ing.id, kind: 'transfer', search: 'wise' })).toEqual([crossTransfer]);
     expect(run({ accountId: cash.id, kind: 'expense' })).toEqual([]);
+    expect(run({ categoryId: food.id, kind: 'refund' })).toEqual([refund]);
+    expect(run({ categoryId: food.id, accountId: wise.id })).toEqual([]);
+    expect(run({ categoryId: food.id, search: 'albert' })).toEqual([expense]);
   });
 
   it('searches in the person’s language: an upper-case dotted İ is not a plain i in Turkish', () => {
@@ -202,6 +221,49 @@ describe('filterRecords', () => {
     const before = [...all];
     run({ kind: 'income' });
     expect(all).toEqual(before);
+  });
+});
+
+describe('categoryFilterOptions', () => {
+  it('lists every category followed by its subcategories, expense then income, by name', () => {
+    expect(categoryFilterOptions([salary, groceries, food, bill], 'en-IE')).toEqual({
+      active: [
+        { id: bill.id, label: 'Credit card bill' },
+        { id: food.id, label: 'Food' },
+        { id: groceries.id, label: 'Food › Groceries' },
+        { id: salary.id, label: 'Salary' },
+      ],
+      archived: [],
+    });
+  });
+
+  it('writes a subcategory with its parent, so "Other" under two parents is two choices', () => {
+    const other = (n: number, parent: Category): Category => ({ ...groceries, id: id(n), parentId: parent.id, name: 'Other' });
+    const options = categoryFilterOptions([food, bill, other(201, food), other(202, bill)], 'en-IE').active;
+    expect(options.map((option) => option.label)).toEqual(['Credit card bill', 'Credit card bill › Other', 'Food', 'Food › Other']);
+  });
+
+  it('puts what is archived in effect apart: an archived category with its subcategories, and an archived subcategory', () => {
+    const oldFood = { ...food, archived: true };
+    expect(categoryFilterOptions([oldFood, groceries, bill], 'en-IE')).toEqual({
+      active: [{ id: bill.id, label: 'Credit card bill' }],
+      archived: [
+        { id: food.id, label: 'Food' },
+        { id: groceries.id, label: 'Food › Groceries' },
+      ],
+    });
+    const oldGroceries = { ...groceries, archived: true };
+    expect(categoryFilterOptions([food, oldGroceries], 'en-IE')).toEqual({
+      active: [{ id: food.id, label: 'Food' }],
+      archived: [{ id: groceries.id, label: 'Food › Groceries' }],
+    });
+  });
+
+  it('sorts in the person’s language, and has nothing for no categories', () => {
+    const a = { ...bill, id: id(301), name: 'Ångström' };
+    const z = { ...bill, id: id(302), name: 'Zebra' };
+    expect(categoryFilterOptions([z, a], 'sv-SE').active.map((option) => option.label)).toEqual(['Zebra', 'Ångström']);
+    expect(categoryFilterOptions([], 'en-IE')).toEqual({ active: [], archived: [] });
   });
 });
 
@@ -333,24 +395,31 @@ describe('the Records address', () => {
   const today = '2026-11-25';
 
   it('reads the month and the filters', () => {
-    expect(readRecordsAddress(new URLSearchParams(`month=2026-10&account=${ing.id}&kind=refund`), today)).toEqual({
+    expect(readRecordsAddress(new URLSearchParams(`month=2026-10&account=${ing.id}&category=${food.id}&kind=refund`), today)).toEqual({
       month: '2026-10',
       accountId: ing.id,
+      categoryId: food.id,
       kind: 'refund',
     });
   });
 
-  it('is the current month, all accounts and all kinds without them', () => {
-    expect(readRecordsAddress(new URLSearchParams(''), today)).toEqual({ month: '2026-11', accountId: undefined, kind: undefined });
+  it('is the current month, all accounts, all categories and all kinds without them', () => {
+    expect(readRecordsAddress(new URLSearchParams(''), today)).toEqual({
+      month: '2026-11',
+      accountId: undefined,
+      categoryId: undefined,
+      kind: undefined,
+    });
   });
 
   it('ignores a malformed month and an unknown kind, and an empty account', () => {
     for (const month of ['2026-13', 'november', '2026-1', '2026-10-05', '']) {
       expect(readRecordsAddress(new URLSearchParams({ month }), today).month, month).toBe('2026-11');
     }
-    expect(readRecordsAddress(new URLSearchParams('kind=adjustment&account='), today)).toMatchObject({
+    expect(readRecordsAddress(new URLSearchParams('kind=adjustment&account=&category='), today)).toMatchObject({
       kind: undefined,
       accountId: undefined,
+      categoryId: undefined,
     });
   });
 
@@ -363,6 +432,10 @@ describe('the Records address', () => {
       'month=2026-10&record=new&record-kind=transfer',
     );
     expect(changeRecordsAddress(params, { kind: 'income' }).get('kind')).toBe('income');
+    expect(changeRecordsAddress(params, { categoryId: food.id }).get('category')).toBe(food.id);
+    expect(changeRecordsAddress(new URLSearchParams(`month=2026-10&category=${food.id}`), { categoryId: null }).toString()).toBe(
+      'month=2026-10',
+    );
     expect(changeRecordsAddress(new URLSearchParams(''), { month: '2026-11' }).toString()).toBe('month=2026-11');
     // The address it was given is left as it was.
     expect(params.get('month')).toBe('2026-10');

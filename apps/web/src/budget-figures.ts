@@ -1,17 +1,20 @@
-import type { Budget, Category, SpendingRow } from '@extracker/shared';
+import type { Budget, Category, CategoryTotal } from '@extracker/shared';
 import { daysInMonth, formatDayMonth, formatMonthName, formatShortMonth, monthOf, monthRange, shiftMonth } from './dates.ts';
 import { formatMoney, formatTotals } from './money.ts';
 
 // Everything the Budgets tab and the dashboard card show, worked out from the budgets, the
-// categories and the API's spending rows. Pure, so the views only draw it and the tests read it.
+// categories and the API's category totals, of which only the expense categories' count. Pure, so the views only draw it and the tests read it.
 // Amounts are integers in minor units and stay so; only a bar's width is a fraction.
 
 /** The months one request asks for: the one shown and the five before it, for the history. */
 export const HISTORY_MONTHS = 6;
 
-/** The range for `GET /api/spending` when `month` is shown: it serves the month, the summary and the history. */
+/**
+ * The dates for `GET /api/category-totals` when `month` is shown: the first day of the first month to
+ * the last day of `month`, whole months, so it serves the month, the summary and the history.
+ */
 export function spendingRange(month: string): { from: string; to: string } {
-  return { from: shiftMonth(month, 1 - HISTORY_MONTHS), to: month };
+  return { from: monthRange(shiftMonth(month, 1 - HISTORY_MONTHS)).from, to: monthRange(month).to };
 }
 
 /**
@@ -32,22 +35,34 @@ function roundDiv(n: number, d: number): number {
   return 2 * rest >= d ? whole + 1 : whole;
 }
 
-/** The spending rows with each subcategory added to its top-level category, by month and currency (D8). */
-export function spentByCategory(rows: SpendingRow[], categories: Category[]): SpendingRow[] {
+/** What one top-level expense category spent in one month in one currency, its subcategories included. */
+export interface CategorySpent {
+  month: string;
+  categoryId: string;
+  currency: string;
+  amountMinor: number;
+}
+
+/**
+ * What each top-level expense category spent, by month and currency (D8): each subcategory added to
+ * its parent, and the rows of one category on several accounts added together. Income is left out.
+ */
+export function spentByCategory(rows: CategoryTotal[], categories: Category[]): CategorySpent[] {
   const parentOf = new Map(categories.map((category) => [category.id, category.parentId ?? category.id]));
-  const sums = new Map<string, SpendingRow>();
+  const sums = new Map<string, CategorySpent>();
   for (const row of rows) {
+    if (row.categoryKind !== 'expense') continue;
     const categoryId = parentOf.get(row.categoryId) ?? row.categoryId;
     const key = `${row.month}|${categoryId}|${row.currency}`;
     const sum = sums.get(key);
     if (sum) sum.amountMinor += row.amountMinor;
-    else sums.set(key, { ...row, categoryId });
+    else sums.set(key, { month: row.month, categoryId, currency: row.currency, amountMinor: row.amountMinor });
   }
   return [...sums.values()];
 }
 
 /** What these categories spent in a month, in one currency. */
-export function spentIn(spent: SpendingRow[], month: string, categoryIds: string[], currency: string): number {
+export function spentIn(spent: CategorySpent[], month: string, categoryIds: string[], currency: string): number {
   return spent
     .filter((row) => row.month === month && row.currency === currency && categoryIds.includes(row.categoryId))
     .reduce((total, row) => total + row.amountMinor, 0);
@@ -59,7 +74,7 @@ export interface OtherCurrency {
 }
 
 /** What these categories spent in a month in the other currencies, which do not count against the limit (D3). */
-export function spentElsewhere(spent: SpendingRow[], month: string, categoryIds: string[], currency: string): OtherCurrency[] {
+export function spentElsewhere(spent: CategorySpent[], month: string, categoryIds: string[], currency: string): OtherCurrency[] {
   const sums = new Map<string, number>();
   for (const row of spent) {
     if (row.month !== month || row.currency === currency || !categoryIds.includes(row.categoryId)) continue;
@@ -198,7 +213,7 @@ function barParts(categories: BudgetCategory[], fillPercent: number): BudgetPart
 export function budgetCategories(
   budget: Budget,
   categories: Category[],
-  spent: SpendingRow[],
+  spent: CategorySpent[],
   month: string,
   locale: string,
 ): BudgetCategory[] {
@@ -219,7 +234,7 @@ export function budgetCategories(
 function lineOf(
   budget: Budget,
   categories: Category[],
-  spent: SpendingRow[],
+  spent: CategorySpent[],
   month: string,
   pace: MonthPace | undefined,
   locale: string,
@@ -269,7 +284,7 @@ function summaryOf(lines: BudgetLine[]): BudgetSummary[] {
 export function budgetMonth(
   budgets: Budget[],
   categories: Category[],
-  spending: SpendingRow[],
+  spending: CategoryTotal[],
   month: string,
   today: string,
   locale: string,
@@ -401,7 +416,7 @@ function historyParts(held: BudgetCategory[], heightPercent: number): HistoryPar
 }
 
 /** The six months ending at `month`: what the budget spent in each, against its limit (D4: one limit for all). */
-export function budgetHistory(budget: Budget, spending: SpendingRow[], categories: Category[], month: string, today: string, locale: string): BudgetHistory {
+export function budgetHistory(budget: Budget, spending: CategoryTotal[], categories: Category[], month: string, today: string, locale: string): BudgetHistory {
   const spent = spentByCategory(spending, categories);
   const { limitMinor, currency } = budget;
   const list = Array.from({ length: HISTORY_MONTHS }, (_, i) => shiftMonth(month, i + 1 - HISTORY_MONTHS));

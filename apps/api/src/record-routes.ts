@@ -1,19 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  categoryTotalsQuerySchema,
+  categoryTotalsResponseSchema,
   moneyRecordSchema,
   recordInputSchema,
   recordsQuerySchema,
   recordsResponseSchema,
-  spendingQuerySchema,
-  spendingResponseSchema,
+  type CategoryTotalsResponse,
   type MoneyRecord,
   type RecordsResponse,
-  type SpendingResponse,
 } from '@extracker/shared';
 import type { DrizzleDb } from './db/client.ts';
 import { httpError, parseBody } from './http-error.ts';
-import { createRecord, deleteRecord, getRecord, listRecords, monthlySpending, replaceRecord } from './records.ts';
+import { categoryTotals, createRecord, deleteRecord, getRecord, listRecords, replaceRecord } from './records.ts';
 import { errorJsonSchema, toResponseSchema } from './response-schema.ts';
 import { signedInUser } from './session.ts';
 
@@ -23,7 +23,7 @@ export interface RecordRoutesOptions {
 
 const recordJsonSchema = toResponseSchema(moneyRecordSchema);
 const recordsJsonSchema = toResponseSchema(recordsResponseSchema);
-const spendingJsonSchema = toResponseSchema(spendingResponseSchema);
+const categoryTotalsJsonSchema = toResponseSchema(categoryTotalsResponseSchema);
 
 const notFound = () => httpError(404, 'NOT_FOUND', 'Record not found');
 
@@ -59,13 +59,14 @@ export async function recordRoutes(app: FastifyInstance, { db }: RecordRoutesOpt
     },
   );
 
-  // What the Budgets tab compares with its limits (phase 1.7's D8). It sums records, so it is here.
+  // What the Budgets tab compares with its limits, and what Analytics charts (phase 1.8's D5). It
+  // sums records, so it is here.
   app.get(
-    '/api/spending',
-    { preHandler, schema: { response: { 200: spendingJsonSchema, 400: errorJsonSchema, 401: errorJsonSchema } } },
-    async (request): Promise<SpendingResponse> => {
-      const query = parseBody(spendingQuerySchema, request.query);
-      return { spending: await monthlySpending(db, signedInUser(request).id, query) };
+    '/api/category-totals',
+    { preHandler, schema: { response: { 200: categoryTotalsJsonSchema, 400: errorJsonSchema, 401: errorJsonSchema } } },
+    async (request): Promise<CategoryTotalsResponse> => {
+      const query = parseBody(categoryTotalsQuerySchema, request.query);
+      return { categoryTotals: await categoryTotals(db, signedInUser(request).id, query) };
     },
   );
 
