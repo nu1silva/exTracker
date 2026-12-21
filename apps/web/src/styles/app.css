@@ -184,14 +184,15 @@
 .ex .overview :focus-visible { outline-color: var(--on-hero); }
 .ex .overview .load-error { color: var(--text); }
 .ex .overview-top { display: flex; flex-wrap: wrap; gap: 28px 40px; }
-.ex .overview-main { flex: 1 1 330px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ex .overview-main { flex: 1 1 330px; display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
 .ex .overview-nav { display: flex; align-items: center; gap: 4px; margin-left: -12px; }
 .ex .overview-month { margin: 0; font-size: 17px; font-weight: 650; font-stretch: 106%; }
 .ex .overview-arrow { color: inherit; }
 .ex .overview-arrow:hover { background: var(--hero-band); }
 .ex .overview-arrow:disabled { color: var(--hero-mute); background: transparent; }
 .ex .overview-label { margin-top: 20px; font-weight: 550; }
-.ex .overview-total { font-size: clamp(40px, 12vw, 60px); overflow-wrap: anywhere; }
+/* The size follows the column, not the screen, so €12,630.00 fits in one line beside the chart. */
+.ex .overview-total { font-size: clamp(32px, 14cqw, 60px); overflow-wrap: anywhere; }
 .ex .overview-note { margin: 0; color: var(--on-hero-2); font-weight: 500; }
 .ex .overview-add { align-self: flex-start; }
 .ex .overview-side { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }

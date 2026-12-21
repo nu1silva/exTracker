@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { formatDay, formatMonthName, formatWeekdayDay } from './dates.ts';
 import { formatMoney, formatWholeMoney } from './money.ts';
 import type { DashboardMonth, Overview, StepChart } from './overview-figures.ts';
@@ -23,10 +24,11 @@ export function StepChartView({ chart, overview, shown, locale }: { chart: StepC
     <div className="step-plot">
       <svg className="step-under" width="100%" height="100%" aria-hidden="true" focusable="false">
         <rect className="step-band" x={`${chart.band.x}%`} y="0" width={`${chart.band.width}%`} height="100%" />
-        {chart.gridlines.map((line) => (
+        {chart.gridlines.map((line, index) => (
           <g key={line.valueMinor}>
             <line className="step-grid" x1="0" x2="100%" y1={`${line.y}%`} y2={`${line.y}%`} />
-            <text className="step-axis tnum" x="100%" y={`${line.y}%`} textAnchor="end" dy="-4">
+            {/* Under its line, as the design draws it; the lowest one above its line, where there is room. */}
+            <text className="step-axis tnum" x="100%" y={`${line.y}%`} textAnchor="end" dy={index === 0 ? -4 : 14}>
               {formatWholeMoney(line.valueMinor, overview.currency, locale)}
             </text>
           </g>
@@ -45,7 +47,8 @@ export function StepChartView({ chart, overview, shown, locale }: { chart: StepC
 /**
  * A button for each day of the month, under the line. The day picked is pressed; the days after
  * today are off (D3). The column count is a class, not a style, which the Content-Security-Policy
- * would refuse (D10).
+ * would refuse (D10). Where the chart scrolls, as it does on a phone, the picked day is brought into
+ * view when it changes, so it is not left off the edge.
  */
 export function DayButtons({
   shown,
@@ -58,8 +61,19 @@ export function DayButtons({
   locale: string;
   onDay: (day: number) => void;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const picked = group.current?.querySelector('[aria-pressed="true"]');
+    const box = group.current?.closest('.overview-scroll');
+    if (!picked || !box || box.scrollWidth <= box.clientWidth) return;
+    // Scrolls the box and nothing else: scrollIntoView could move the page too.
+    const place = picked.getBoundingClientRect();
+    const frame = box.getBoundingClientRect();
+    box.scrollLeft += place.left - frame.left - (box.clientWidth - place.width) / 2;
+  }, [shown.month, shown.day]);
+
   return (
-    <div className={`day-buttons days-${columns}`} role="group" aria-label="Day of the month">
+    <div className={`day-buttons days-${columns}`} role="group" aria-label="Day of the month" ref={group}>
       {Array.from({ length: columns }, (_, index) => {
         const day = index + 1;
         const date = `${shown.month}-${String(day).padStart(2, '0')}`;

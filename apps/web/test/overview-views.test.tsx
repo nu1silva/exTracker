@@ -170,6 +170,12 @@ describe('OverviewView', () => {
     expect(html).toMatch(/class="step-axis tnum"[^>]*>€1,600<\/text>/);
   });
 
+  it('writes each axis label under its line, but the lowest above its own, so none is cut off', () => {
+    const html = render(<OverviewView {...viewProps} />);
+    expect(html.match(/class="step-axis tnum"[^>]*dy="-4"/g)).toHaveLength(1);
+    expect(html.match(/class="step-axis tnum"[^>]*dy="14"/g)).toHaveLength(4);
+  });
+
   it('turns the month back and forward, with the next arrow off at the current month', () => {
     const html = render(<OverviewView {...viewProps} />);
     expect(html).toMatch(/<button type="button" class="icon-btn overview-arrow" aria-label="Previous month"><svg/);
